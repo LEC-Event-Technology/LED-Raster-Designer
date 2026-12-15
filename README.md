@@ -234,6 +234,13 @@ you'd use it.
 
 ---
 
+## Use it from Claude (MCP)
+
+`mcp_server/` holds an MCP server that lets Claude, or any MCP client, read
+and edit the show open in the running app: add walls from the panel
+library, move and resize screens, add processors. See
+[mcp_server/README.md](mcp_server/README.md) to set it up.
+
 ## Building from source
 
 Most people should [download a release](../../releases/latest). To build the
