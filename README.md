@@ -244,9 +244,10 @@ library, move and resize screens, add processors. See
 ## Building from source
 
 Most people should [download a release](../../releases/latest). To build the
-app yourself you'll need **Python 3.10 or newer** from
-[python.org](https://www.python.org/downloads/). On Windows, check **Add Python
-to PATH** during the install.
+app yourself you'll need **Python 3.11** from
+[python.org](https://www.python.org/downloads/) (the version the releases are
+built on; newer ones can't install every dependency). On Windows, check **Add
+Python to PATH** during the install.
 
 - **Mac:** open Terminal in the project folder and run `make mac`, then open
   **LED Raster Designer.app**. `make clean` removes the build files.
