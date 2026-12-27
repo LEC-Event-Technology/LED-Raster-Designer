@@ -38,6 +38,7 @@ import app
 import log_diff
 import port_assignment as assignment
 import processor_catalog as catalog
+import show_sessions
 from app import log_event, socketio
 
 port_assignment_bp = Blueprint('port_assignment', __name__)
@@ -257,7 +258,8 @@ def _refused(why, layer=None, card=None, status=409, **body):
 # What each screen's ports read like the last time a resolution was made,
 # per project: a screen's line is logged when it changes, never on every
 # resolve (the page resolves on most edits).
-_last_reasons = {'project': None, 'by_layer': {}}
+_last_reasons = show_sessions.state('routes_port_assignment.last_reasons',
+                                    lambda: {'project': None, 'by_layer': {}})
 
 
 def _log_reason_changes(resolution):

@@ -17,6 +17,7 @@ from flask import Blueprint, request, jsonify
 import app
 import port_assignment
 import processor_catalog
+import show_sessions
 from app import log_event, socketio
 from updater import get_current_version
 
@@ -57,7 +58,8 @@ def _fold_fiber_stock(project):
 # project starts saved; a show opened, or a project saved to a file, is
 # marked saved by the page that did it; a server restart starts saved with
 # the fresh project it builds.
-_unsaved = {'value': False}
+# Per show (show_sessions.state): each show has its own flag.
+_unsaved = show_sessions.state('routes_project.unsaved', lambda: {'value': False})
 
 
 def project_unsaved():
@@ -139,7 +141,21 @@ def get_server_session():
 LAUNCH_GONE_SECONDS = 5.0
 
 _launch_lock = threading.Lock()
-_launch = {}
+
+
+def _fresh_launch_state():
+    return {
+        'owner': None,        # the launch page's id
+        'seen': 0.0,          # when it last claimed or lost its last socket
+        'settled': False,     # the launch's question has been answered
+        'sockets': {},        # page id -> live socket ids
+        'guide': None,        # the page running a guide (guide_page)
+    }
+
+
+# Per show (show_sessions.state): each show has its own launch page and
+# its own guide lock. A show's first use starts it fresh.
+_launch = show_sessions.state('routes_project.launch', _fresh_launch_state)
 
 
 def reset_launch_state():
@@ -147,16 +163,7 @@ def reset_launch_state():
     is running."""
     with _launch_lock:
         _launch.clear()
-        _launch.update({
-            'owner': None,        # the launch page's id
-            'seen': 0.0,          # when it last claimed or lost its last socket
-            'settled': False,     # the launch's question has been answered
-            'sockets': {},        # page id -> live socket ids
-            'guide': None,        # the page running a guide (guide_page)
-        })
-
-
-reset_launch_state()
+        _launch.update(_fresh_launch_state())
 
 
 def launch_settled():
@@ -388,7 +395,7 @@ def _replace_marker(default):
 
 
 _rev_lock = threading.Lock()
-_rev = {'n': 0}
+_rev = show_sessions.state('routes_project.rev', lambda: {'n': 0})
 
 
 def project_rev():
@@ -417,7 +424,7 @@ def project_rev():
 # BEFORE the project is swapped, so a save that passes the check was made
 # for the project still there.
 SHOW_CHANGE_REASONS = ('open', 'new', 'guide', 'guide_end', 'restore')
-_show = {'n': 0}
+_show = show_sessions.state('routes_project.show', lambda: {'n': 0})
 
 
 def show_token():
