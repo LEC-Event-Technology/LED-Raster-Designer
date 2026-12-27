@@ -43,6 +43,32 @@ CREATE TABLE IF NOT EXISTS show_versions (
     note TEXT,
     PRIMARY KEY (show_id, version)
 );
+CREATE TABLE IF NOT EXISTS jobs (
+    id TEXT PRIMARY KEY,
+    show_id TEXT NOT NULL,
+    kinds TEXT NOT NULL,
+    state TEXT NOT NULL,
+    requested_by TEXT,
+    created_at REAL NOT NULL,
+    started_at REAL,
+    finished_at REAL,
+    error TEXT,
+    detail TEXT
+);
+CREATE INDEX IF NOT EXISTS jobs_show ON jobs(show_id, created_at);
+CREATE TABLE IF NOT EXISTS outputs (
+    id TEXT PRIMARY KEY,
+    show_id TEXT NOT NULL,
+    job_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    filename TEXT NOT NULL,
+    mime TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    blob_key TEXT NOT NULL,
+    created_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS outputs_show ON outputs(show_id, created_at);
+CREATE INDEX IF NOT EXISTS outputs_job ON outputs(job_id);
 """
 
 
@@ -86,6 +112,31 @@ class ShowStore:
         raise NotImplementedError
 
     def set_external_ref(self, show_id, external_ref):
+        raise NotImplementedError
+
+    # Export jobs and the files they made (show_jobs.py). A job's kinds and
+    # detail are JSON text; a file's bytes are in the blob store under
+    # blob_key, only its record is here.
+
+    def add_job(self, job):
+        raise NotImplementedError
+
+    def update_job(self, job_id, **fields):
+        raise NotImplementedError
+
+    def get_job(self, job_id):
+        raise NotImplementedError
+
+    def list_jobs(self, show_id, limit=20):
+        raise NotImplementedError
+
+    def add_output(self, output):
+        raise NotImplementedError
+
+    def get_output(self, output_id):
+        raise NotImplementedError
+
+    def list_outputs(self, show_id=None, job_id=None):
         raise NotImplementedError
 
 
@@ -154,6 +205,50 @@ class SQLiteStore(ShowStore):
 
     def set_external_ref(self, show_id, external_ref):
         self._q('UPDATE shows SET external_ref = ? WHERE id = ?', (external_ref, show_id))
+
+    _JOB_FIELDS = ('id', 'show_id', 'kinds', 'state', 'requested_by', 'created_at',
+                   'started_at', 'finished_at', 'error', 'detail')
+    _OUTPUT_FIELDS = ('id', 'show_id', 'job_id', 'kind', 'filename', 'mime', 'size',
+                      'blob_key', 'created_at')
+
+    def _insert(self, table, fields, record):
+        cols = [f for f in fields if f in record]
+        self._q(f'INSERT INTO {table} ({", ".join(cols)}) VALUES ({", ".join("?" for _ in cols)})',
+                [record[c] for c in cols])
+
+    def add_job(self, job):
+        self._insert('jobs', self._JOB_FIELDS, job)
+
+    def update_job(self, job_id, **fields):
+        cols = [f for f in fields if f in self._JOB_FIELDS and f != 'id']
+        if cols:
+            self._q(f'UPDATE jobs SET {", ".join(c + " = ?" for c in cols)} WHERE id = ?',
+                    [fields[c] for c in cols] + [job_id])
+
+    def get_job(self, job_id):
+        rows = self._q('SELECT * FROM jobs WHERE id = ?', (job_id,))
+        return dict(rows[0]) if rows else None
+
+    def list_jobs(self, show_id, limit=20):
+        return [dict(r) for r in self._q(
+            'SELECT * FROM jobs WHERE show_id = ? ORDER BY created_at DESC LIMIT ?',
+            (show_id, int(limit)))]
+
+    def add_output(self, output):
+        self._insert('outputs', self._OUTPUT_FIELDS, output)
+
+    def get_output(self, output_id):
+        rows = self._q('SELECT * FROM outputs WHERE id = ?', (output_id,))
+        return dict(rows[0]) if rows else None
+
+    def list_outputs(self, show_id=None, job_id=None):
+        where, args = [], []
+        if show_id:
+            where.append('show_id = ?'); args.append(show_id)
+        if job_id:
+            where.append('job_id = ?'); args.append(job_id)
+        sql = 'SELECT * FROM outputs' + (' WHERE ' + ' AND '.join(where) if where else '')
+        return [dict(r) for r in self._q(sql + ' ORDER BY created_at DESC, filename', args)]
 
 
 def store_from_env():

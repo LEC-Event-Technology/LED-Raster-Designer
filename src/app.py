@@ -3311,6 +3311,7 @@ from routes_port_assignment import port_assignment_bp  # noqa: E402
 from routes_pull_sheet import pull_sheet_bp  # noqa: E402
 from routes_idm_phone import idm_phone_bp  # noqa: E402
 from routes_shows import shows_bp  # noqa: E402
+from show_jobs import jobs_bp  # noqa: E402
 app.register_blueprint(system_bp)
 app.register_blueprint(dialog_bp)
 app.register_blueprint(presets_bp)
@@ -3331,6 +3332,7 @@ app.register_blueprint(pull_sheet_bp)
 app.register_blueprint(idm_phone_bp)
 app.register_blueprint(export_bp)
 app.register_blueprint(shows_bp)
+app.register_blueprint(jobs_bp)
 
 
 # The address the server was told to listen on, recorded so the native

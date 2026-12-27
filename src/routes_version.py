@@ -26,6 +26,12 @@ def _from_host():
 @version_bp.route('/api/update/check', methods=['GET'])
 def api_check_update():
     """Check for a newer release on GitHub."""
+    import show_sessions
+    if show_sessions.multi_show():
+        # The hosted server is updated by its deploy, never from a page.
+        return jsonify({"available": False, "current_version": get_current_version(),
+                        "latest_version": None, "download_url": None, "release_notes": None,
+                        "checksums": None, "installer": None, "can_install": False, "hosted": True})
     try:
         force = request.args.get('force', '').lower() in ('1', 'true', 'yes')
         result = dict(check_for_update(force=force))
