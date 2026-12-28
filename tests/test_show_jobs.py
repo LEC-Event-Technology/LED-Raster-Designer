@@ -191,8 +191,21 @@ def test_the_headless_page_makes_every_export(monkeypatch):
                 if s.connect_ex(('127.0.0.1', port)) == 0:
                     break
             time.sleep(0.1)
-        with headless_export.HeadlessExporter(f'http://127.0.0.1:{port}') as ex:
-            result = ex.export('real', list(headless_export.KINDS))
+        # On a thread of its own, as the job runner runs it: Playwright's sync
+        # API refuses a thread that already runs the browser tests' driver.
+        out = {}
+
+        def run():
+            try:
+                with headless_export.HeadlessExporter(f'http://127.0.0.1:{port}') as ex:
+                    out['result'] = ex.export('real', list(headless_export.KINDS))
+            except Exception as exc:  # reported by the assert below
+                out['error'] = exc
+        worker = threading.Thread(target=run)
+        worker.start()
+        worker.join(300)
+        assert 'error' not in out, out.get('error')
+        result = out['result']
         assert result.errors == {}
         by_kind = {f.kind: f for f in result.files}
         assert set(by_kind) == set(headless_export.KINDS)
