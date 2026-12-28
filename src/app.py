@@ -16,6 +16,8 @@ import threading
 from PIL import Image
 import log_diff
 import port_assignment
+import show_sessions
+import types
 
 # v0.8.7: Pillow's default decompression-bomb guard refuses images larger
 # than ~89 megapixels. Our PSD scale feature legitimately produces images
@@ -65,6 +67,14 @@ _socketio_emit = socketio.emit
 
 
 def _emit_snapshot(event, *args, **kwargs):
+    # The hosted server holds many shows: an event about a show goes to
+    # that show's pages only (their room), unless it names its own
+    # receiver. The desktop app keeps its broadcast to every page.
+    if show_sessions.multi_show() and 'to' not in kwargs and 'room' not in kwargs:
+        try:
+            kwargs['to'] = show_sessions.room(show_sessions.current_id())
+        except show_sessions.NoShowSelected:
+            pass
     if args:
         try:
             args = (json.loads(json.dumps(args[0])),) + args[1:]
@@ -547,6 +557,41 @@ def log_event(action, details=None, source='server', *, level=None, area=None, m
     except Exception:
         pass
 
+# ── Which show a request works on (show_sessions.py) ──────────────────────
+#
+# Registered before every other hook, so the hooks after it (the guide
+# lock, the foreign page check) already work on the request's show. The
+# desktop app names none and works on its one show; the hosted server's
+# pages and its MCP name theirs with the X-LRD-Show header (show_context.js)
+# or ?lrd_show= (?show= is the IDM phone's show token, routes_layers).
+def request_show_id():
+    show_id = request.headers.get(show_sessions.SHOW_HEADER) or request.args.get(show_sessions.SHOW_ARG)
+    if show_id:
+        return show_id
+    return None if show_sessions.multi_show() else show_sessions.DEFAULT_SHOW
+
+
+@app.before_request
+def enter_request_show():
+    try:
+        request.environ['lrd.show_token'] = show_sessions.activate(request_show_id())
+    except show_sessions.BadShowId:
+        return jsonify({'ok': False, 'error': 'Not a show id.'}), 400
+    return None
+
+
+@app.teardown_request
+def leave_request_show(_exc=None):
+    token = request.environ.pop('lrd.show_token', None)
+    if token is not None:
+        show_sessions.deactivate(token)
+
+
+@app.errorhandler(show_sessions.NoShowSelected)
+def handle_no_show(e):
+    return jsonify({'ok': False, 'error': str(e)}), 400
+
+
 @app.before_request
 def log_request():
     try:
@@ -631,8 +676,11 @@ def handle_not_found(e):
 SERVER_SESSION_ID = str(uuid.uuid4())
 SERVER_START_TIME = int(time.time() * 1000)  # milliseconds
 
-# Counter for unique layer IDs - never reuses IDs
-next_layer_id = 1
+# Counter for unique layer IDs - never reuses IDs. One per show
+# (show_sessions.state); `app.next_layer_id` reads and sets the running
+# request's show's (_AppModule below).
+# A show loaded from the store starts after its own highest id.
+_layer_ids = show_sessions.state('app.next_layer_id', lambda: {'n': _max_layer_id(_project()) + 1})
 
 # Multi-canvas (v0.8) support. The project file format gains a `canvases`
 # array, a `format_version` string, and an `active_canvas_id`. v0.7 projects
@@ -852,7 +900,38 @@ def _build_initial_project():
     return project
 
 
-current_project = _build_initial_project()
+# THE SHOW. A module attribute that is the running request's show
+# (show_sessions.py): `app.current_project` reads and assigns the show of
+# the session the request names, so the routes that read it, and the three
+# that replace it, keep their code. In the desktop app there is one
+# session, so this is the one show it always was.
+show_sessions.set_project_factory(_build_initial_project)
+
+
+def _project():
+    """The running request's show (what `current_project` was here)."""
+    return show_sessions.current().project
+
+
+class _AppModule(types.ModuleType):
+    @property
+    def current_project(self):
+        return show_sessions.current().project
+
+    @current_project.setter
+    def current_project(self, project):
+        show_sessions.current().project = project
+
+    @property
+    def next_layer_id(self):
+        return _layer_ids['n']
+
+    @next_layer_id.setter
+    def next_layer_id(self, value):
+        _layer_ids['n'] = value
+
+
+sys.modules[__name__].__class__ = _AppModule
 
 # THE ORDER OF THE PROCESSOR TREE'S ANSWERS. Every reply that carries the
 # tree takes the next number BEFORE it reads the tree, so a reply with a
@@ -874,7 +953,7 @@ def processor_state_stamp():
 # Add a default layer on startup
 def initialize_default_layer():
     """Add a default layer when the app starts"""
-    if len(current_project['layers']) == 0:
+    if len(_project()['layers']) == 0:
         default_layer = create_layer(
             name='Screen1',
             columns=8,
@@ -886,13 +965,13 @@ def initialize_default_layer():
         )
         # Assign to the active canvas. _build_initial_project / migrator
         # guarantees at least one canvas exists at this point.
-        canvases = current_project.get('canvases') or []
+        canvases = _project().get('canvases') or []
         if canvases:
-            default_layer['canvas_id'] = current_project.get(
+            default_layer['canvas_id'] = _project().get(
                 'active_canvas_id', canvases[0]['id']
             )
         normalize_power_breakout(default_layer)
-        current_project['layers'].append(default_layer)
+        _project()['layers'].append(default_layer)
 
 
 # ── Power breakout invariant (user ruling, 2026-09-22) ─────────────────────
@@ -1710,7 +1789,7 @@ def normalize_idm_highlight(project):
 def prune_idm_highlight_on(layer):
     """The current project's highlight cleared when it sits on `layer` and
     `layer` no longer has that module. True when it cleared it."""
-    project = current_project
+    project = _project()
     hl = project.get('idmHighlight') if isinstance(project, dict) else None
     if not isinstance(hl, dict) or not isinstance(layer, dict):
         return False
@@ -1793,7 +1872,7 @@ def _assign_canvas_id(layer, data=None):
     layer['canvas_id'] is set to a non-empty string when at least one
     canvas exists.
     """
-    canvases = current_project.get('canvases') or []
+    canvases = _project().get('canvases') or []
     if not canvases:
         return
     valid_ids = {c.get('id') for c in canvases if isinstance(c, dict)}
@@ -1801,7 +1880,7 @@ def _assign_canvas_id(layer, data=None):
     if requested and requested in valid_ids:
         layer['canvas_id'] = requested
     else:
-        layer['canvas_id'] = current_project.get(
+        layer['canvas_id'] = _project().get(
             'active_canvas_id', canvases[0].get('id')
         )
 
@@ -1821,11 +1900,11 @@ def _seed_data_with_canvas_defaults(data):
     """
     if not isinstance(data, dict):
         return data
-    canvas_id = data.get('canvas_id') or current_project.get('active_canvas_id')
+    canvas_id = data.get('canvas_id') or _project().get('active_canvas_id')
     if not canvas_id:
         return data
     siblings = [
-        l for l in current_project.get('layers', [])
+        l for l in _project().get('layers', [])
         if isinstance(l, dict)
         and l.get('canvas_id') == canvas_id
         and (l.get('type') or 'screen') == 'screen'
@@ -1872,10 +1951,8 @@ def _seed_data_with_canvas_defaults(data):
     return data
 
 
-def sync_next_layer_id():
-    """Rebase next_layer_id to avoid duplicate IDs after project load/restore."""
-    global next_layer_id
-    layers = current_project.get('layers', []) if isinstance(current_project, dict) else []
+def _max_layer_id(project):
+    layers = project.get('layers', []) if isinstance(project, dict) else []
     max_id = 0
     for layer in layers:
         try:
@@ -1884,7 +1961,12 @@ def sync_next_layer_id():
             layer_id = 0
         if layer_id > max_id:
             max_id = layer_id
-    next_layer_id = max_id + 1
+    return max_id
+
+
+def sync_next_layer_id():
+    """Rebase next_layer_id to avoid duplicate IDs after project load/restore."""
+    _layer_ids['n'] = _max_layer_id(_project()) + 1
 
 
 def cable_unit(project=None):
@@ -1892,7 +1974,7 @@ def cable_unit(project=None):
     app-cable-units.js): 'm' when the show says so, else 'ft' - a show saved
     before the setting has none and is feet."""
     if project is None:
-        project = current_project
+        project = _project()
     return 'm' if isinstance(project, dict) and project.get('cableUnit') == 'm' else 'ft'
 
 
@@ -1904,9 +1986,8 @@ def preferred_cable_unit(prefs=None):
 
 
 def create_layer(name, columns, rows, cabinet_width, cabinet_height, offset_x=0, offset_y=0):
-    global next_layer_id
     layer = {
-        'id': next_layer_id,
+        'id': _layer_ids['n'],
         'type': 'screen',
         'name': name,
         'visible': True,
@@ -2030,13 +2111,12 @@ def create_layer(name, columns, rows, cabinet_width, cabinet_height, offset_x=0,
     
     layer['panels'] = _build_panels(layer)
     
-    next_layer_id += 1  # Increment for next layer
+    _layer_ids['n'] += 1  # Increment for next layer
     return layer
 
 def create_image_layer(name, image_data, image_width, image_height, offset_x=0, offset_y=0):
-    global next_layer_id
     layer = {
-        'id': next_layer_id,
+        'id': _layer_ids['n'],
         'type': 'image',
         'name': name,
         'visible': True,
@@ -2062,13 +2142,12 @@ def create_image_layer(name, image_data, image_width, image_height, offset_x=0, 
         # Keep panel-related fields empty to avoid accidental use
         'panels': []
     }
-    next_layer_id += 1
+    _layer_ids['n'] += 1
     return layer
 
 def create_text_layer(name, text_content='', offset_x=0, offset_y=0, text_width=400, text_height=100):
-    global next_layer_id
     layer = {
-        'id': next_layer_id,
+        'id': _layer_ids['n'],
         'type': 'text',
         'name': name,
         'visible': True,
@@ -2127,7 +2206,7 @@ def create_text_layer(name, text_content='', offset_x=0, offset_y=0, text_width=
         'infoLabelSize': 14,
         'panels': []
     }
-    next_layer_id += 1
+    _layer_ids['n'] += 1
     return layer
 
 @app.route('/')
@@ -2146,7 +2225,7 @@ def index():
     # tab or a tablet joining the project the start page's X emptied finds
     # it empty, as the launch page has it, and so does that page's reload.
     import routes_project
-    if current_project.get('is_pristine') is True and not routes_project.launch_settled():
+    if _project().get('is_pristine') is True and not routes_project.launch_settled():
         initialize_default_layer()
     log_event('page_load', {'path': '/'})
     # Expose the host OS so the client can show the custom (Apple-style) color
@@ -2193,7 +2272,7 @@ def _next_canvas_id():
     Scans existing canvases, finds the max numeric suffix, and returns one
     above. Falls back to ``c1`` if the array is empty.
     """
-    canvases = current_project.get('canvases') or []
+    canvases = _project().get('canvases') or []
     max_n = 0
     for c in canvases:
         cid = (c or {}).get('id', '')
@@ -2214,7 +2293,7 @@ def _next_canvas_color():
     is the count of existing canvases (so we still pick a sensible default
     without surprising the user with random hex values).
     """
-    canvases = current_project.get('canvases') or []
+    canvases = _project().get('canvases') or []
     used = {(c or {}).get('color') for c in canvases}
     for color in DEFAULT_CANVAS_PALETTE:
         if color not in used:
@@ -2223,7 +2302,7 @@ def _next_canvas_color():
 
 
 def _find_canvas(canvas_id):
-    for c in current_project.get('canvases') or []:
+    for c in _project().get('canvases') or []:
         if c.get('id') == canvas_id:
             return c
     return None
@@ -2239,7 +2318,7 @@ def _next_canvas_workspace_position():
 
     Returns ``(workspace_x, workspace_y)``.
     """
-    canvases = current_project.get('canvases') or []
+    canvases = _project().get('canvases') or []
     # v0.8 Slice 9: default gap is 0, most LED installs are abutting walls,
     # not floating screens. Server preference still wins when set.
     gap = 0
@@ -2275,7 +2354,7 @@ def _next_duplicate_canvas_name(src_name):
     name = (src_name or 'Canvas').strip()
     m = re.match(r'^(.*?)\s+(\d+)$', name)
     base = (m.group(1) if m else name).strip() or 'Canvas'
-    canvases = current_project.get('canvases') or []
+    canvases = _project().get('canvases') or []
     pat = re.compile(r'^' + re.escape(base) + r'(?:\s+(\d+))?$')
     max_n = 0
     for c in canvases:
@@ -3063,7 +3142,50 @@ def _rebuild_layer_geometry_from_panel_states(layer):
     layer['panels'] = _build_panels(layer, states)
 
 
+def _socket_show(handler):
+    """Run a socket handler on the show its page named when it connected
+    (?lrd_show= on the socket's handshake, show_context.js). The desktop app's
+    pages name none and get its one show."""
+    import functools
+
+    @functools.wraps(handler)
+    def run(*args, **kwargs):
+        show_id = request_show_id()
+        if show_id is None:
+            # multi-show mode, no show named: nothing of any show to hear
+            return False if handler.__name__ == 'handle_connect' else None
+        try:
+            token = show_sessions.activate(show_id)
+        except show_sessions.BadShowId:
+            return False if handler.__name__ == 'handle_connect' else None
+        try:
+            return handler(*args, **kwargs)
+        finally:
+            show_sessions.deactivate(token)
+    return run
+
+
+def _join_show_room():
+    """The page joins its show's room, so the show's events reach it
+    (_emit_snapshot), and the session knows a page has it open."""
+    from flask_socketio import join_room
+    sid = getattr(request, 'sid', None)
+    session = show_sessions.current()
+    join_room(show_sessions.room(session.id))
+    if sid:
+        session.sockets.add(sid)
+
+
+def _leave_show_room():
+    sid = getattr(request, 'sid', None)
+    if not sid:
+        return
+    for session in show_sessions.sessions():
+        session.sockets.discard(sid)
+
+
 @socketio.on('connect')
+@_socket_show
 def handle_connect():
     # The socket's handshake was asked the Origin already (the allowed
     # origins above); a page whose site name was pointed at this computer
@@ -3075,6 +3197,7 @@ def handle_connect():
         log_foreign_page('socket_rejected_foreign_page', reason)
         return False
     print('Client connected')
+    _join_show_room()
     # The page's id rides on the socket's query: a launch page closed with
     # its start page still open gives it up once its socket is gone
     # (routes_project._claim_launch).
@@ -3086,7 +3209,7 @@ def handle_connect():
     show = routes_project.show_token()
     # A snapshot, for the reason _emit_snapshot gives: a tablet joining while
     # a save lands must not walk the live project.
-    emit('project_data', json.loads(json.dumps(current_project)))
+    emit('project_data', json.loads(json.dumps(_project())))
     # The IDM phone names it on every save of a screen (idm-phone.js
     # noteShow); the other pages ignore it.
     emit('project_show', {'show': show})
@@ -3097,14 +3220,17 @@ def handle_connect():
         emit('guide_state', {'page': page})
 
 @socketio.on('disconnect')
-def handle_disconnect():
+@_socket_show
+def handle_disconnect(*_reason):
     print('Client disconnected')
+    _leave_show_room()
     import routes_project
     routes_project.launch_socket_gone(getattr(request, 'sid', None))
     _native_pad.BRIDGE.forget(getattr(request, 'sid', None))
 
 
 @socketio.on('idm_highlight')
+@_socket_show
 def handle_idm_highlight(data):
     """The IDM Locator's live highlight moved on one client (a mouse, the
     arrow keys, a tablet at the wall): pass it on to every other client, so
@@ -3115,8 +3241,12 @@ def handle_idm_highlight(data):
     clean = sanitize_idm_highlight(data)
     if clean is None:
         return
-    current_project['idmHighlight'] = idm_highlight_stored(clean, current_project)
-    emit('idm_highlight', clean, broadcast=True, include_self=False)
+    _project()['idmHighlight'] = idm_highlight_stored(clean, _project())
+    if show_sessions.multi_show():
+        emit('idm_highlight', clean, to=show_sessions.room(show_sessions.current_id()),
+             include_self=False)
+    else:
+        emit('idm_highlight', clean, broadcast=True, include_self=False)
 
 
 # The computer's own game controller, read natively (native_pad.py): its
@@ -3128,6 +3258,7 @@ _native_pad.BRIDGE.log = lambda action, details=None: log_event(action, details)
 
 
 @socketio.on('native_pad_watch')
+@_socket_show
 def handle_native_pad_watch(data):
     """A page says its IDM Locator tab opened or closed, or its window
     took the focus with the tab open. Heard from a page on this computer
@@ -3179,6 +3310,8 @@ from routes_processors import processors_bp  # noqa: E402
 from routes_port_assignment import port_assignment_bp  # noqa: E402
 from routes_pull_sheet import pull_sheet_bp  # noqa: E402
 from routes_idm_phone import idm_phone_bp  # noqa: E402
+from routes_shows import shows_bp  # noqa: E402
+from show_jobs import jobs_bp  # noqa: E402
 app.register_blueprint(system_bp)
 app.register_blueprint(dialog_bp)
 app.register_blueprint(presets_bp)
@@ -3198,6 +3331,8 @@ app.register_blueprint(port_assignment_bp)
 app.register_blueprint(pull_sheet_bp)
 app.register_blueprint(idm_phone_bp)
 app.register_blueprint(export_bp)
+app.register_blueprint(shows_bp)
+app.register_blueprint(jobs_bp)
 
 
 # The address the server was told to listen on, recorded so the native
