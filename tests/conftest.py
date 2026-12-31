@@ -295,25 +295,27 @@ def pytest_runtest_makereport(item, call):
 
 
 def pytest_collection_modifyitems(config, items):
-    """LRD_CI_SHARD="k/n" keeps only the modules of shard k (ci_shard.py);
-    CI's browser job runs the shards as parallel jobs. Unset, nothing is
-    dropped."""
+    """LRD_CI_SHARD="k/n" keeps only the tests of shard k (ci_shard.py), the
+    longest module first; CI's browser job runs the shards as parallel jobs.
+    Unset, nothing is dropped or moved. LRD_CI_SHARD_MAP=<file> also writes
+    {test: shard} there, for test_ci_shard.py."""
     spec = os.environ.get('LRD_CI_SHARD')
     if not spec:
         return
-    from ci_shard import parse_shard, item_weight, assign_shards
+    from ci_shard import (assign_shards, load_seconds, parse_shard, run_order,
+                          unit_of, unit_weights)
     k, n = parse_shard(spec)
-    weights = {}
-    for item in items:
-        module = item.nodeid.split('::', 1)[0]
-        weights[module] = weights.get(module, 0) + item_weight(item.fixturenames)
+    weights = unit_weights([(i.nodeid, i.fixturenames) for i in items], load_seconds())
     shards = assign_shards(weights, n)
+    if os.environ.get('LRD_CI_SHARD_MAP'):
+        with open(os.environ['LRD_CI_SHARD_MAP'], 'w', encoding='utf-8') as fh:
+            json.dump({i.nodeid: shards[unit_of(i.nodeid)] for i in items}, fh)
     keep, drop = [], []
     for item in items:
-        (keep if shards[item.nodeid.split('::', 1)[0]] == k else drop).append(item)
+        (keep if shards[unit_of(item.nodeid)] == k else drop).append(item)
+    items[:] = [keep[i] for i in run_order([t.nodeid for t in keep], weights)]
     if drop:
         config.hook.pytest_deselected(items=drop)
-        items[:] = keep
 
 
 def pytest_addoption(parser):
