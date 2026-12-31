@@ -1,0 +1,54 @@
+# Deploys the hosted LED Raster Designer to Cloudflare (cloudflare/README.md).
+# Runs only when started by hand (Actions > Deploy to Cloudflare > Run
+# workflow): a deploy is never a side effect of a push.
+#
+# Repository secrets: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID and
+# LRD_WRANGLER_CONFIG (the whole text of the filled-in wrangler.lec.jsonc).
+# This repo's logs are public and wrangler prints the host names and settings
+# it deploys, so its output is thrown away: to see an error, deploy from a
+# computer.
+name: Deploy to Cloudflare
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-cloudflare
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cloudflare
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+
+      - name: Install
+        run: npm ci
+
+      - name: Check and test the Worker
+        run: |
+          npx tsc --noEmit
+          npx vitest run
+
+      - name: Write the settings
+        env:
+          CONFIG: ${{ secrets.LRD_WRANGLER_CONFIG }}
+        run: |
+          test -n "$CONFIG" || { echo "Set the LRD_WRANGLER_CONFIG repository secret"; exit 1; }
+          printf '%s' "$CONFIG" > wrangler.lec.jsonc
+
+      - name: Apply database migrations
+        run: npx wrangler d1 migrations apply DB --remote -c wrangler.lec.jsonc > /dev/null 2>&1
+
+      - name: Deploy (builds the container image with Docker)
+        run: npx wrangler deploy -c wrangler.lec.jsonc > /dev/null 2>&1

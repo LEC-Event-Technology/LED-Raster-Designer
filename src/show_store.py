@@ -18,6 +18,8 @@ import os
 import sqlite3
 import threading
 import time
+import urllib.error
+import urllib.request
 
 import show_sessions
 
@@ -140,21 +142,17 @@ class ShowStore:
         raise NotImplementedError
 
 
-class SQLiteStore(ShowStore):
+class SQLStore(ShowStore):
+    """The store over SQL. RUN(sql, args) runs one statement and returns
+    its rows as dicts: a local SQLite file (SQLiteStore) or the hosted
+    server's D1 database through the Worker (D1Store). The SQL is the
+    subset both speak."""
 
-    def __init__(self, path):
-        self.path = path
-        if path != ':memory:':
-            os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-        self._lock = threading.Lock()
-        self._db = sqlite3.connect(path, check_same_thread=False)
-        self._db.row_factory = sqlite3.Row
-        with self._lock, self._db:
-            self._db.executescript(SCHEMA)
+    def __init__(self, run):
+        self._run = run
 
     def _q(self, sql, args=()):
-        with self._lock, self._db:
-            return self._db.execute(sql, args).fetchall()
+        return self._run(sql, list(args))
 
     def load(self, show_id):
         rows = self._q('SELECT doc FROM shows WHERE id = ?', (show_id,))
@@ -173,15 +171,12 @@ class SQLiteStore(ShowStore):
             (show_id, name, text, by, time.time()))
 
     def add_version(self, show_id, text, by=None, note=None):
-        with self._lock, self._db:
-            row = self._db.execute(
-                'SELECT COALESCE(MAX(version), 0) + 1 AS v FROM show_versions WHERE show_id = ?',
-                (show_id,)).fetchone()
-            version = row['v']
-            self._db.execute(
-                'INSERT INTO show_versions (show_id, version, doc, saved_by, saved_at, note) '
-                'VALUES (?, ?, ?, ?, ?, ?)', (show_id, version, text, by, time.time(), note))
-        return version
+        # One statement, so two saves at once cannot take the same number.
+        rows = self._q(
+            'INSERT INTO show_versions (show_id, version, doc, saved_by, saved_at, note) '
+            'SELECT ?, COALESCE(MAX(version), 0) + 1, ?, ?, ?, ? FROM show_versions WHERE show_id = ? '
+            'RETURNING version', (show_id, text, by, time.time(), note, show_id))
+        return rows[0]['version']
 
     def versions(self, show_id):
         return [dict(r) for r in self._q(
@@ -251,13 +246,58 @@ class SQLiteStore(ShowStore):
         return [dict(r) for r in self._q(sql + ' ORDER BY created_at DESC, filename', args)]
 
 
+class SQLiteStore(SQLStore):
+    """Shows in one SQLite file: the store for a laptop and for tests."""
+
+    def __init__(self, path):
+        self.path = path
+        if path != ':memory:':
+            os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        self._lock = threading.Lock()
+        self._db = sqlite3.connect(path, check_same_thread=False)
+        self._db.row_factory = sqlite3.Row
+        with self._lock, self._db:
+            self._db.executescript(SCHEMA)
+        super().__init__(self._execute)
+
+    def _execute(self, sql, args):
+        with self._lock, self._db:
+            return [dict(r) for r in self._db.execute(sql, args).fetchall()]
+
+
+class D1Store(SQLStore):
+    """Shows in Cloudflare D1, reached through the Worker. The container
+    POSTs {sql, params} to the store gateway (cloudflare/src/gateways.ts),
+    which the Worker answers with the D1 binding; the container holds no
+    database credential. The tables come from cloudflare/migrations."""
+
+    def __init__(self, url, timeout=30):
+        self.url = url.rstrip('/') + '/query'
+        self.timeout = timeout
+        super().__init__(self._execute)
+
+    def _execute(self, sql, args):
+        body = json.dumps({'sql': sql, 'params': args}).encode('utf-8')
+        req = urllib.request.Request(self.url, data=body, method='POST',
+                                     headers={'Content-Type': 'application/json'})
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                data = json.loads(resp.read())
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(f'store: {e.code} {e.read()[:500]!r}') from e
+        return data.get('rows') or []
+
+
 def store_from_env():
-    """LRD_STORE=sqlite:<path> (the hosted server's setting), or None."""
+    """LRD_STORE=sqlite:<path> or d1:<gateway url> (the hosted server's
+    setting), or None."""
     spec = os.environ.get('LRD_STORE', '').strip()
     if not spec:
         return None
     if spec.startswith('sqlite:'):
         return SQLiteStore(spec[len('sqlite:'):])
+    if spec.startswith('d1:'):
+        return D1Store(spec[len('d1:'):])
     raise ValueError(f'LRD_STORE: unknown store {spec!r}')
 
 

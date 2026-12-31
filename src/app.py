@@ -1,4 +1,4 @@
-from flask import Flask, render_template, request, jsonify, make_response, send_from_directory
+from flask import Flask, render_template, request, jsonify, make_response, send_from_directory, redirect
 from flask_socketio import SocketIO, emit
 import atexit
 import itertools
@@ -2211,6 +2211,9 @@ def create_text_layer(name, text_content='', offset_x=0, offset_y=0, text_width=
 
 @app.route('/')
 def index():
+    if show_sessions.multi_show() and request_show_id() is None:
+        # The hosted server holds many shows: a page names one (show library).
+        return redirect('/shows')
     # A launch's fresh project gets its startup screen here, for the start
     # page and the picker to stand over. Only that project: one somebody
     # left empty and went on working on (named it, added a canvas or a beach,

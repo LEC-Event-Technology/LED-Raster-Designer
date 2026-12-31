@@ -1,0 +1,5 @@
+node_modules/
+.wrangler/
+.dev.vars
+# LEC's own copy of wrangler.jsonc, with the ids filled in
+wrangler.lec.jsonc

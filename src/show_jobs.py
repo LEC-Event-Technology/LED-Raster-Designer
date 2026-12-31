@@ -15,11 +15,16 @@ fetched again without making it again.
     GET  /api/outputs/<output_id>                  -> the file itself
 
 Settings (environment):
-  LRD_OUTPUTS       where files go: dir:<path> (R2 in phase 3)
+  LRD_OUTPUTS       where files go: dir:<path>, or r2:<gateway url>
   LRD_JOB_WORKERS   worker threads (1)
   LRD_SELF_URL      the URL the headless page opens the show at
                     (http://127.0.0.1:<LRD_PORT>)
+  LRD_FILE_KEY      signs download links (/files/<id>?exp=&sig=) that work
+                    without signing in, for an MCP client to fetch a file
+  LRD_PUBLIC_URL    the address those links start with
 """
+import hashlib
+import hmac
 import json
 import os
 import queue
@@ -65,12 +70,49 @@ class LocalBlobs:
             return None
 
 
+class GatewayBlobs:
+    """Files in Cloudflare R2, through the Worker's file gateway
+    (cloudflare/src/gateways.ts): PUT and GET http://<gateway>/<key>."""
+
+    def __init__(self, url, timeout=60):
+        self.url = url.rstrip('/')
+        self.timeout = timeout
+
+    def _req(self, method, key, data=None, mime=None):
+        import urllib.parse
+        import urllib.request
+        if '..' in key.split('/'):
+            raise ValueError('bad blob key')
+        url = self.url + '/' + urllib.parse.quote(key)
+        headers = {'Content-Type': mime} if mime else {}
+        return urllib.request.Request(url, data=data, method=method, headers=headers)
+
+    def put(self, key, data, mime=None):
+        import urllib.request
+        with urllib.request.urlopen(self._req('PUT', key, data, mime or 'application/octet-stream'),
+                                    timeout=self.timeout):
+            pass
+
+    def get(self, key):
+        import urllib.error
+        import urllib.request
+        try:
+            with urllib.request.urlopen(self._req('GET', key), timeout=self.timeout) as resp:
+                return resp.read()
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return None
+            raise
+
+
 def blobs_from_env():
     spec = os.environ.get('LRD_OUTPUTS', '').strip()
     if not spec:
         return None
     if spec.startswith('dir:'):
         return LocalBlobs(spec[len('dir:'):])
+    if spec.startswith('r2:'):
+        return GatewayBlobs(spec[len('r2:'):])
     raise ValueError(f'LRD_OUTPUTS: unknown blob store {spec!r}')
 
 
@@ -209,6 +251,43 @@ def start_from_env(port):
     return jr
 
 
+# ── Download links ─────────────────────────────────────────────────────────
+
+FILE_LINK_SECONDS = 24 * 3600
+
+
+def _file_key():
+    key = os.environ.get('LRD_FILE_KEY', '')
+    return key.encode('utf-8') if len(key) >= 32 else None
+
+
+def _file_sig(output_id, exp, key):
+    return hmac.new(key, f'{output_id}.{exp}'.encode('utf-8'), hashlib.sha256).hexdigest()
+
+
+def signed_file_url(output_id, seconds=FILE_LINK_SECONDS, now=None):
+    """A link to one file that works for SECONDS without signing in, or
+    None when the server has no LRD_FILE_KEY."""
+    key = _file_key()
+    if key is None:
+        return None
+    exp = int((time.time() if now is None else now) + seconds)
+    base = (os.environ.get('LRD_PUBLIC_URL') or '').rstrip('/')
+    return f'{base}/files/{output_id}?exp={exp}&sig={_file_sig(output_id, exp, key)}'
+
+
+def _file_link_ok(output_id, exp, sig):
+    key = _file_key()
+    if key is None or not exp or not sig:
+        return False
+    try:
+        if int(exp) < time.time():
+            return False
+    except ValueError:
+        return False
+    return hmac.compare_digest(_file_sig(output_id, exp, key), sig)
+
+
 # ── Routes ─────────────────────────────────────────────────────────────────
 
 def _runner_or_404():
@@ -285,6 +364,19 @@ def list_outputs(show_id):
 
 @jobs_bp.route('/api/outputs/<output_id>', methods=['GET'])
 def get_output(output_id):
+    return _send_output(output_id)
+
+
+@jobs_bp.route('/files/<output_id>', methods=['GET'])
+def get_signed_output(output_id):
+    """A download link from signed_file_url: no sign-in, the signature is
+    the permission (the Worker lets /files/ through without one)."""
+    if not _file_link_ok(output_id, request.args.get('exp'), request.args.get('sig')):
+        return jsonify({'ok': False, 'error': 'This link is not valid or has expired.'}), 403
+    return _send_output(output_id)
+
+
+def _send_output(output_id):
     jr, refused = _runner_or_404()
     if refused:
         return refused

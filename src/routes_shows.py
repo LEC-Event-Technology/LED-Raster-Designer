@@ -4,6 +4,7 @@ GET  /api/shows                      every stored show, newest first
 POST /api/shows                      {name?, external_ref?, id?} -> a show,
                                      or the one already stored under
                                      external_ref (so a rerun lands on it)
+GET  /shows                          the library as a page (hosted editor)
 GET  /api/shows/<id>/versions        the show's saved versions, newest first
 POST /api/shows/<id>/versions        {note?} keep the show as it is now as
                                      its next version
@@ -15,7 +16,10 @@ app there is no store and these answer 404.
 import re
 import uuid
 
-from flask import Blueprint, jsonify, request
+import datetime
+import html
+
+from flask import Blueprint, Response, jsonify, request
 
 import show_sessions
 import show_store
@@ -102,3 +106,38 @@ def save_version(show_id):
     session = show_sessions.get(show_id)
     version = show_store.save_version(session, by=request_user(), note=note)
     return jsonify({'ok': True, 'version': version})
+
+
+@shows_bp.route('/shows', methods=['GET'])
+def shows_page():
+    """The show library for a tech in a browser: open a show, or make one."""
+    store, refused = _store_or_404()
+    if refused:
+        return refused
+    rows = []
+    for s in store.list_shows():
+        when = s.get('updated_at')
+        stamp = datetime.datetime.fromtimestamp(when, datetime.timezone.utc).strftime('%Y-%m-%d %H:%M UTC') if when else ''
+        rows.append(
+            f'<tr><td><a href="/?lrd_show={html.escape(s["id"])}">{html.escape(s.get("name") or s["id"])}</a></td>'
+            f'<td>{html.escape(s.get("external_ref") or "")}</td><td>{html.escape(stamp)}</td>'
+            f'<td>{html.escape(s.get("updated_by") or "")}</td></tr>')
+    body = ''.join(rows) or '<tr><td colspan="4">No shows yet.</td></tr>'
+    page = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Shows - LED Raster Designer</title>
+<style>body{{font-family:system-ui,sans-serif;max-width:56rem;margin:2rem auto;padding:0 1rem;color:#111}}
+table{{border-collapse:collapse;width:100%}}td,th{{text-align:left;padding:.4rem .6rem;border-bottom:1px solid #ddd}}
+th{{background:#111;color:#fff}}form{{margin:1rem 0}}input,button{{font:inherit;padding:.35rem .6rem}}</style></head>
+<body><h1>Shows</h1>
+<form id="new"><input name="name" placeholder="New show name" required> <button>Make show</button></form>
+<table><tr><th>Show</th><th>Reference</th><th>Changed</th><th>By</th></tr>{body}</table>
+<script>
+document.getElementById('new').addEventListener('submit', async (e) => {{
+  e.preventDefault();
+  const name = e.target.name.value.trim();
+  const r = await fetch('/api/shows', {{method: 'POST', headers: {{'Content-Type': 'application/json'}}, body: JSON.stringify({{name}})}});
+  const d = await r.json();
+  if (d.id) location.href = '/?lrd_show=' + encodeURIComponent(d.id); else alert(d.error || 'Could not make the show.');
+}});
+</script></body></html>"""
+    return Response(page, mimetype='text/html')
