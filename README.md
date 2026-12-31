@@ -1,27 +1,47 @@
-<h1 align="center"><img src="src/icon.png" width="112" alt=""><br>LED Raster Designer v1.7.3</h1>
+<h1 align="center">LEC Pixel Map Server v1.7.3</h1>
 
-<p align="center"><strong>Plan LED video walls, from pixel map to binder.</strong></p>
+<p align="center"><strong>Based on LED Raster Designer, and modified.</strong></p>
+
+> [!IMPORTANT]
+> **This is a fork, not the official LED Raster Designer.** It is a modified
+> version of [LED Raster Designer](https://github.com/kman1898/LED-Raster-Designer)
+> by kman1898, maintained by LEC Event Technology, and **its functionality is
+> drastically different from the original**. The original's author did not make
+> this version, does not endorse it and does not support it.
+>
+> **Looking for the original app?** Get it from
+> [kman1898/LED-Raster-Designer](https://github.com/kman1898/LED-Raster-Designer/releases/latest).
+
+## How this fork differs from the original
+
+The original is a desktop app: one person opens one show in a browser on
+their own computer and exports the paperwork by hand. This fork turns it into
+a server that software can drive:
+
+| | Original | This fork |
+|---|---|---|
+| **Who drives it** | A person in the editor | Claude or any MCP client as well, through an [MCP server](mcp_server/README.md) |
+| **Shows** | One open show at a time | Many shows open at once in one hosted server |
+| **Saving** | `.json` files you save yourself | The hosted server saves shows to a database, with earlier versions kept |
+| **Exports** | Made in the page when you click Export | The hosted server also makes them itself, with no one at the editor |
+| **Installers** | Mac and Windows releases | None: run it from source |
+
+The wall editor described below comes from the original. The version number is
+the original release this fork is built on.
+
+We keep this fork public and free, in the spirit of the original project, and
+share it under the same [license](#license).
+
+---
 
 <p align="center">
-  <a href="https://github.com/kman1898/LED-Raster-Designer/releases/latest"><img alt="Download for Mac" src="https://img.shields.io/badge/Download-Mac-2f81f7?style=for-the-badge&logo=apple&logoColor=white"></a>
-  <a href="https://github.com/kman1898/LED-Raster-Designer/releases/latest"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows-2f81f7?style=for-the-badge&logo=windows&logoColor=white"></a>
+  <img src=".github/media/demo.gif" width="900" alt="A demo show in the wall editor, moving through the Pixel Map, Cabinet ID, Show Look, Data and Power views, with a processor dragged onto the wall">
 </p>
 
-<p align="center">
-  <a href="https://github.com/kman1898/LED-Raster-Designer/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/kman1898/LED-Raster-Designer?label=release&color=2f81f7"></a>
-  <a href="https://github.com/kman1898/LED-Raster-Designer/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/kman1898/LED-Raster-Designer/total?color=2f81f7"></a>
-  <a href="https://github.com/kman1898/LED-Raster-Designer/actions/workflows/ci.yml?query=branch%3Amain"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/kman1898/LED-Raster-Designer/ci.yml?branch=main&label=CI"></a>
-  <a href="LICENSE"><img alt="License: free to use" src="https://img.shields.io/badge/license-free%20to%20use-2f81f7"></a>
-</p>
-
-<p align="center">
-  <img src=".github/media/demo.gif" width="900" alt="A demo show in LED Raster Designer, moving through the Pixel Map, Cabinet ID, Show Look, Data and Power views, with a processor dragged onto the wall">
-</p>
-
-LED Raster Designer is a free app for planning LED video walls for live
-events, concerts, broadcast and installs. You lay out the cabinets, wire
-the data and power, and it gives you the paperwork: pixel maps, wiring
-drawings, a pull sheet and a full binder a crew can build from.
+LEC Pixel Map Server is a free tool for planning LED video walls for live events,
+concerts, broadcast and installs. You lay out the cabinets, wire the data and
+power, and it gives you the paperwork: pixel maps, wiring drawings, a pull
+sheet and a full binder a crew can build from.
 
 It runs on Mac and Windows, opens in your web browser, and works without
 an internet connection.
@@ -31,37 +51,30 @@ has to get a wall from a design to a truck pack to a working screen.
 
 ---
 
-## Download and install
+## Run it
 
-### Mac
-1. **[Download the latest Mac release](../../releases/latest)** (a `.dmg` file)
-2. Open the `.dmg` and **drag LED Raster Designer onto the Applications folder** shown in the window
-3. Open **LED Raster Designer** from your Applications folder (or Launchpad)
-   - **The first time**, macOS will say it can't check the app and won't open it.
-     Click **Done**, then open **System Settings > Privacy & Security**, scroll
-     down to **Security**, and click **Open Anyway** next to LED Raster Designer.
-     Click **Open Anyway** again when asked and enter your Mac password. You only
-     have to do this once.
-4. When macOS asks, **allow it to access devices on your Local Network**. Your browser talks to the app over the network, so this is needed even on one computer
-5. Your browser opens on the app, and you can start
-6. Look for the 💡 in your menu bar to reopen the browser or quit
+This fork has no installers of its own. The
+[original's releases](https://github.com/kman1898/LED-Raster-Designer/releases/latest)
+install the original app, without anything this fork adds.
 
-> **Why Applications matters:** macOS only shows the Local Network permission prompt for apps installed in `/Applications`. If you run it from the Downloads folder or directly from the disk image, the prompt never appears and the app can't be reached over your network. Always install it to Applications first.
->
-> If you ever need them, logs live in **`~/Library/Logs/LED Raster Designer/`** (also reachable via the app's **Show Logs → Open Folder** button).
+You'll need **Python 3.11** from [python.org](https://www.python.org/downloads/)
+(newer versions can't install every dependency). On Windows, check **Add Python
+to PATH** during the install.
 
-### Windows
-1. **[Download the latest Windows release](../../releases/latest)** (the file ending in `_windows_setup.exe`)
-2. Double-click it to install
-   - Windows may show "Windows protected your PC". Click **More info**, then
-     **Run anyway**.
-   - It installs for you alone, so it doesn't ask for an administrator password.
-     A new version installs over the old one and keeps your presets and settings.
-3. Open **LED Raster Designer** from the Start menu
-4. Your browser opens on the app, and you can start
-5. Look for the lightbulb in your system tray (bottom-right) to reopen the browser or quit
+- **Mac, without building:** run `src/start.sh` in Terminal. It sets itself up
+  the first time, then opens the editor in your browser.
+- **Mac app:** open Terminal in the project folder and run `make mac`, then
+  drag the app it builds to **Applications** and open it there. When macOS
+  asks, allow it to access devices on your Local Network. `make clean` removes
+  the build files.
+- **Windows:** double-click **Build Windows.bat**, then open
+  **LED Raster Designer App\LED Raster Designer.exe**. Run
+  `Build Windows.bat clean` from Command Prompt to remove the build files.
+- **Hosted server:** the settings are listed at the top of
+  [src/serve_hosted.py](src/serve_hosted.py).
 
-To remove it, use **Settings > Apps**. Your presets and settings stay on the computer.
+The app itself, its files and its log folder still carry the original's name.
+The source is in `src/`.
 
 ### Using it from another computer
 
@@ -214,7 +227,8 @@ make next, so it never changes a show you already have.
 - Shows save as `.json` files you can keep anywhere. **File > Recent Files**
   gets you back to them.
 - A show from any earlier version opens and is brought up to date.
-- The app checks for new releases and offers them from **Help**.
+- The app checks for new releases of the original and offers them from **Help**.
+  Installing one gives you the original app, not this fork.
 
 ---
 
@@ -228,9 +242,11 @@ online it checks for updates and refreshes the cabinet catalog.
 **Where are the logs?** **Help > Show Logs**. On a Mac they're also in
 `~/Library/Logs/LED Raster Designer/`.
 
-**Found a bug or want a feature?** Open an [issue](../../issues). For a bug,
-attach the log from **Help > Show Logs > Copy**. For a feature, tell us how
-you'd use it.
+**Found a bug or want a feature?** Please don't send problems with this fork to
+the original's author. If the bug is also in the
+[original app](https://github.com/kman1898/LED-Raster-Designer/releases/latest),
+report it [there](https://github.com/kman1898/LED-Raster-Designer/issues). For
+anything this fork added or changed, open a [pull request](../../pulls) here.
 
 ---
 
@@ -241,34 +257,14 @@ and edit the show open in the running app: add walls from the panel
 library, move and resize screens, add processors. See
 [mcp_server/README.md](mcp_server/README.md) to set it up.
 
-## Building from source
-
-Most people should [download a release](../../releases/latest). To build the
-app yourself you'll need **Python 3.11** from
-[python.org](https://www.python.org/downloads/) (the version the releases are
-built on; newer ones can't install every dependency). On Windows, check **Add
-Python to PATH** during the install.
-
-- **Mac:** open Terminal in the project folder and run `make mac`, then open
-  **LED Raster Designer.app**. `make clean` removes the build files.
-- **Windows:** double-click **Build Windows.bat**, then open
-  **LED Raster Designer App\LED Raster Designer.exe**. Run
-  `Build Windows.bat clean` from Command Prompt to remove the build files.
-
-The source is in `src/`.
-
 ---
 
 ## License
 
-LED Raster Designer is free to use for any lawful purpose, including paid shows and productions, and anything you make with it is yours. It is licensed under the LED Raster Designer License, a source-available license; see [LICENSE](LICENSE) for the full terms.
+LEC Pixel Map Server is based on LED Raster Designer and has been modified. LED Raster Designer is copyright (c) 2026 kman1898.
+
+Like the original, this fork is free to use for any lawful purpose, including paid shows and productions, and anything you make with it is yours. It is licensed under the LED Raster Designer License, a source-available license; see [LICENSE](LICENSE) for the full terms.
 
 - You may not sell it, include it in paid software or a commercial product, or run it as a paid online service without a commercial license: contact kman1898@gmail.com.
 - Forks are shared free, under the same license, say "Based on LED Raster Designer", and use a different name.
 - Third-party components keep their own licenses; see [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES).
-
----
-
-## Contact
-
-Questions and feedback are welcome as [issues](../../issues).
