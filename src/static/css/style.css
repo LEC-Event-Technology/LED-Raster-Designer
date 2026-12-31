@@ -855,8 +855,10 @@ input::-webkit-credentials-auto-fill-button { visibility: hidden; display: none 
     margin: 6px 0;
 }
 
+/* Above the app's messages (#app-toast-host, 11000), as the page's other
+   popup menus are: a message over an open menu took the click. */
 .context-menu {
-    z-index: 3000;
+    z-index: 12000;
 }
 
 /* Recent Files submenu */

@@ -933,14 +933,16 @@ def test_the_picked_spot_strip_is_centered_on_a_corner_and_lies_on_both_sides(pa
 
 
 # What the view shows across the front of a screen: the WebGL picture read
-# back right after a frame, at points spread over the screen's face.
+# back right after a frame, at points spread over the screen's face. Every
+# point is inside a cabinet on walls 2 and 3 cabinets tall: halfway up is
+# the seam between the rows of a 2-tall wall, and reads its gray line.
 FRONT_PIXELS_JS = """(id) => {
     const st = window.app._s3dState(), e = st.entries.get(id);
     st.renderer.render(st.scene, st.camera);
     const gl = st.renderer.getContext();
     const box = new st.T.Box3().setFromObject(e.front);
     const out = [];
-    for (const fy of [0.15, 0.5, 0.85]) for (const fx of [0.07, 0.31, 0.44, 0.69, 0.93]) {
+    for (const fy of [0.15, 0.4, 0.85]) for (const fx of [0.07, 0.31, 0.44, 0.69, 0.93]) {
         const p = new st.T.Vector3(box.min.x + (box.max.x - box.min.x) * fx,
             box.min.y + (box.max.y - box.min.y) * fy, box.max.z).project(st.camera);
         const px = new Uint8Array(4);
