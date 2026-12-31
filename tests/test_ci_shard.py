@@ -107,9 +107,14 @@ def test_the_real_suite_lands_whole_in_the_shards(tmp_path):
     for test, k in where.items():
         homes.setdefault(unit_of(test), set()).add(k)
     assert all(len(ks) == 1 for ks in homes.values()), 'a module ran in two shards'
-    # Balanced by the measured times: no shard waits on one long module.
+
+
+def test_the_measured_suite_is_balanced():
+    """No shard waits on one long module. By the measured times alone: where
+    Playwright is not installed the browser modules are not collected."""
     seconds = load_seconds()
+    n = len(_ci_shards()[0])
     loads = dict.fromkeys(range(1, n + 1), 0)
-    for unit, ks in homes.items():
-        loads[min(ks)] += seconds.get(unit, 1)
-    assert max(loads.values()) < 1.25 * min(loads.values()), loads
+    for unit, k in assign_shards(seconds, n).items():
+        loads[k] += seconds[unit]
+    assert max(loads.values()) < 1.1 * min(loads.values()), loads
