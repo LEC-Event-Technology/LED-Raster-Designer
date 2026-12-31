@@ -71,13 +71,13 @@ def test_a_job_makes_and_keeps_its_files(hosted):
     client, runner, fake = hosted
     show_id = _made_show(client)
     resp = client.post(f'/api/shows/{show_id}/exports', json={'kinds': ['pixel_map', 'binder', 'resolume_xml']},
-                       headers={'X-LRD-User': 'tech@lecavl.com'})
+                       headers={'X-LRD-User': 'tech@example.com'})
     assert resp.status_code == 202
     job = resp.get_json()['job']
     assert job['state'] == 'queued' and job['kinds'] == ['pixel_map', 'binder', 'resolume_xml']
     done = runner.wait(job['id'], timeout=10)
     assert done['state'] == 'done'
-    assert done['requested_by'] == 'tech@lecavl.com'
+    assert done['requested_by'] == 'tech@example.com'
     assert done['detail']['errors'] == {'resolume_xml': 'no screens'}
     assert done['detail']['notes'] == ['a warning from the page']
     assert fake.calls == [(show_id, ['pixel_map', 'binder', 'resolume_xml'])]

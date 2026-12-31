@@ -1,0 +1,49 @@
+// The hosted LED Raster Designer, with placeholders: this repo is public, so
+// no real host name, account, database or Access value goes in this file.
+// Copy it to wrangler.lec.jsonc (git ignores it), fill that in and deploy
+// from it. README.md has the steps, and the two secrets to set.
+{
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	"name": "led-raster-designer",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-12-17",
+	"observability": { "enabled": true },
+	"workers_dev": false,
+	"routes": [
+		{ "pattern": "lrd-mcp.example.com", "custom_domain": true },
+		{ "pattern": "lrd.example.com", "custom_domain": true }
+	],
+	"vars": {
+		"MCP_ORIGIN": "https://lrd-mcp.example.com",
+		"EDITOR_ORIGIN": "https://lrd.example.com",
+		"ALLOWED_EMAIL_DOMAINS": "example.com",
+		// The Claude issuer URL from the connector's Auto-connect setup
+		// (https://identity.anthropic.com/issuers/...). Comma-separated.
+		"TRUSTED_ISSUERS": "",
+		// Cloudflare Access: the team domain, and the Application Audience
+		// (AUD) tag of each Access application.
+		"ACCESS_TEAM_DOMAIN": "https://your-team.cloudflareaccess.com",
+		"ACCESS_AUD_MCP": "",
+		"ACCESS_AUD_EDITOR": "",
+		"INSTANCE_TYPE": "standard-2"
+	},
+	// Secrets (wrangler secret put): TOKEN_SECRET and FILE_KEY, each 32+
+	// random characters.
+	"d1_databases": [
+		{ "binding": "DB", "database_name": "led-raster-designer", "database_id": "REPLACE_WITH_D1_DATABASE_ID", "migrations_dir": "migrations" }
+	],
+	"r2_buckets": [{ "binding": "FILES", "bucket_name": "led-raster-designer-files" }],
+	"containers": [
+		{
+			"class_name": "LrdServer",
+			"scheduling_policy": "durable_object",
+			"images": {
+				"base": { "dockerfile": "./container/Dockerfile", "build_context": ".." }
+			}
+		}
+	],
+	"durable_objects": {
+		"bindings": [{ "name": "LRD_SERVER", "class_name": "LrdServer" }]
+	},
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["LrdServer"] }]
+}

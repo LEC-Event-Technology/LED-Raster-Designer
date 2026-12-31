@@ -130,12 +130,24 @@ def _netloc(url):
     return (parts.netloc or '').lower()
 
 
+def _public_hosts():
+    """The host names the hosted server is reached at (LRD_PUBLIC_HOSTS,
+    comma-separated: lrd.example.com). Exact names only, and only on the
+    hosted server: the desktop app has no public name."""
+    import show_sessions
+    if not show_sessions.multi_show():
+        return frozenset()
+    names = os.environ.get('LRD_PUBLIC_HOSTS', '').split(',')
+    return frozenset(n.strip().lower() for n in names if n.strip())
+
+
 def _host_is_ours(host):
     """Is the Host a request names one this app is reached at?
 
     localhost, an IP address (127.0.0.1, [::1], the LAN address a tablet or
     phone joins on), or this computer's own name, alone or with the local
-    network's suffix (DESKTOP-1, desktop-1.local, desktop-1.lan). Anything
+    network's suffix (DESKTOP-1, desktop-1.local, desktop-1.lan), or a
+    public name the hosted server was given (_public_hosts). Anything
     else is a page
     on some other site whose name was pointed at this machine's address
     after it loaded ("DNS rebinding"): the browser then treats the app as
@@ -149,7 +161,7 @@ def _host_is_ours(host):
         return False
     if not name:
         return False
-    if name == 'localhost':
+    if name == 'localhost' or name in _public_hosts():
         return True
     try:
         ipaddress.ip_address(name)

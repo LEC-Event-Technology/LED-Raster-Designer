@@ -1,0 +1,18 @@
+# The hosted server's Python packages (the desktop-only ones in
+# src/requirements.txt - tray, native window, game controller - are left out).
+Flask>=3.0.0
+flask-socketio>=5.6.0
+python-socketio>=5.16.0
+Pillow>=10.1.0
+numpy>=1.24.0
+pytoshop>=1.2.0
+six>=1.16.0
+reportlab>=4.0.0
+openpyxl>=3.1.0
+certifi>=2024.2.2
+# Headless Chromium for the exports (src/headless_export.py). Pinned so the
+# browser `playwright install` fetches is the one this version drives.
+playwright==1.66.1
+# The hosted MCP server (mcp_server/lrd_hosted_mcp.py)
+mcp>=2.0,<3
+uvicorn>=0.30

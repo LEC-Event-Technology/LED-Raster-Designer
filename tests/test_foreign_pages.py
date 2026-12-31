@@ -367,3 +367,30 @@ def test_a_page_from_another_site_can_neither_change_nor_hear_the_show(
         ctx.close()
         other.shutdown()
         other.server_close()
+
+
+# ── The hosted server's public name (LRD_PUBLIC_HOSTS) ───────────────────
+
+PUBLIC = 'lrd.example.com'
+
+
+def test_hosted_server_answers_to_its_public_name_only(monkeypatch):
+    monkeypatch.setenv('LRD_MULTI_SHOW', '1')
+    monkeypatch.setenv('LRD_PUBLIC_HOSTS', f'{PUBLIC}, other.example.com')
+    reason = routes_dialog.page_reason
+    assert reason(PUBLIC) is None
+    assert reason(PUBLIC, origin=f'https://{PUBLIC}', site='same-origin') is None
+    # another site is still refused, whichever way the browser names it
+    assert reason(PUBLIC, origin=FOREIGN_ORIGIN) == 'origin'
+    assert reason(PUBLIC, origin='null') == 'origin'
+    assert reason(PUBLIC, referer=FOREIGN_ORIGIN + '/x') == 'referer'
+    assert reason(PUBLIC, site='same-site') == 'cross-site'
+    # exact names only
+    for host in ('evil.example', f'x.{PUBLIC}', f'{PUBLIC}.evil.example', 'container', ''):
+        assert reason(host) == 'host', host
+
+
+def test_desktop_app_has_no_public_name(monkeypatch):
+    monkeypatch.delenv('LRD_MULTI_SHOW', raising=False)
+    monkeypatch.setenv('LRD_PUBLIC_HOSTS', PUBLIC)
+    assert routes_dialog.page_reason(PUBLIC) == 'host'

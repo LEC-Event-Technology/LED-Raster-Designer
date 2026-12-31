@@ -174,12 +174,12 @@ def test_the_show_library(hosted):
 
     client.post('/api/layer/add', json=LAYER, headers=H(show_id))
     saved = client.post(f'/api/shows/{show_id}/versions', json={'note': 'first cut'},
-                        headers={'X-LRD-User': 'tech@lecavl.com'})
+                        headers={'X-LRD-User': 'tech@example.com'})
     assert saved.get_json() == {'ok': True, 'version': 1}
     versions = client.get(f'/api/shows/{show_id}/versions').get_json()['versions']
     assert versions[0]['version'] == 1
     assert versions[0]['note'] == 'first cut'
-    assert versions[0]['saved_by'] == 'tech@lecavl.com'
+    assert versions[0]['saved_by'] == 'tech@example.com'
     assert len(store.load_version(show_id, 1)['layers']) == 1
 
 

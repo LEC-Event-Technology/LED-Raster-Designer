@@ -1,0 +1,21 @@
+{
+  "name": "lrd-cloudflare",
+  "private": true,
+  "description": "The Cloudflare Worker in front of the hosted LED Raster Designer: sign-in (OAuth with Claude auto-connect, Google through Cloudflare Access), the container, D1 and R2.",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "check": "tsc --noEmit",
+    "deploy": "wrangler deploy -c wrangler.lec.jsonc",
+    "migrate": "wrangler d1 migrations apply DB --remote -c wrangler.lec.jsonc"
+  },
+  "dependencies": {
+    "jose": "^6.3.1"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261223.1",
+    "typescript": "^5.9.0",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.177.0"
+  }
+}

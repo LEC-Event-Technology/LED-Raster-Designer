@@ -1,0 +1,14 @@
+# The hosted server's image (cloudflare/container/Dockerfile) needs only
+# src/, mcp_server/ and its requirements.
+.git
+tests
+build
+tools
+scripts
+cloudflare/node_modules
+cloudflare/.wrangler
+**/__pycache__
+src/logs
+src/presets
+*.dmg
+*.exe
