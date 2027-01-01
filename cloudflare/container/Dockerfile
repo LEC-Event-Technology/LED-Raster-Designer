@@ -28,6 +28,7 @@ ENV LRD_MULTI_SHOW=1 \
     LRD_MCP_PORT=8081 \
     LRD_JOB_WORKERS=1 \
     LRD_DATA_DIR=/var/lib/lrd \
+    LRD_TIMEZONE=America/Chicago \
     LRD_CHROMIUM=
 
 # Runtime logs/presets live under /var/lib/lrd; application code stays read-only.
