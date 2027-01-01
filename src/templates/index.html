@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>LED Raster Designer v1.7.3</title>
+    <title>LED Raster Designer v1.7.7</title>
     <link rel="icon" type="image/svg+xml" href="/static/img/logo.svg">
     <!-- When the app did not start (owner, 2026-11-12): if one of the app's
          scripts could not be fetched (a bad network, a server under load) or
@@ -375,7 +375,7 @@
 
         <div id="toolbar">
             <div class="toolbar-section toolbar-project">
-                    <h1><svg class="lrd-logo-mark" width="38" height="38" viewBox="0 0 48 48" aria-hidden="true" style="vertical-align:middle; margin-right:11px;"><rect x="3" y="3" width="42" height="42" rx="10" fill="#161616" stroke="#3a3a3a" stroke-width="1.5"/><rect x="11" y="11" width="8" height="8" rx="2" fill="#5a5a5a"/><rect x="20" y="11" width="8" height="8" rx="2" fill="var(--ps-accent, #e22330)"/><rect x="29" y="11" width="8" height="8" rx="2" fill="#5a5a5a"/><rect x="11" y="20" width="8" height="8" rx="2" fill="var(--ps-accent, #e22330)"/><rect x="20" y="20" width="8" height="8" rx="2" fill="#cfcfcf"/><rect x="29" y="20" width="8" height="8" rx="2" fill="#5a5a5a"/><rect x="11" y="29" width="8" height="8" rx="2" fill="#5a5a5a"/><rect x="20" y="29" width="8" height="8" rx="2" fill="#5a5a5a"/><rect x="29" y="29" width="8" height="8" rx="2" fill="var(--ps-accent, #e22330)"/></svg><span class="lrd-app-title" style="white-space:nowrap; vertical-align:middle;">LED Raster Designer <span id="app-version-label" style="font-size: 0.6em; color: #888;">v1.7.3</span></span></h1>
+                    <h1><svg class="lrd-logo-mark" width="38" height="38" viewBox="0 0 48 48" aria-hidden="true" style="vertical-align:middle; margin-right:11px;"><rect x="3" y="3" width="42" height="42" rx="10" fill="#161616" stroke="#3a3a3a" stroke-width="1.5"/><rect x="11" y="11" width="8" height="8" rx="2" fill="#5a5a5a"/><rect x="20" y="11" width="8" height="8" rx="2" fill="var(--ps-accent, #e22330)"/><rect x="29" y="11" width="8" height="8" rx="2" fill="#5a5a5a"/><rect x="11" y="20" width="8" height="8" rx="2" fill="var(--ps-accent, #e22330)"/><rect x="20" y="20" width="8" height="8" rx="2" fill="#cfcfcf"/><rect x="29" y="20" width="8" height="8" rx="2" fill="#5a5a5a"/><rect x="11" y="29" width="8" height="8" rx="2" fill="#5a5a5a"/><rect x="20" y="29" width="8" height="8" rx="2" fill="#5a5a5a"/><rect x="29" y="29" width="8" height="8" rx="2" fill="var(--ps-accent, #e22330)"/></svg><span class="lrd-app-title" style="white-space:nowrap; vertical-align:middle;">LED Raster Designer <span id="app-version-label" style="font-size: 0.6em; color: #888;">v1.7.7</span></span></h1>
                 <div style="position:relative;">
                     <input type="text" id="project-name" value="Untitled Project" class="editable-project-name">
                     <div id="project-name-warning" style="display:none; position:absolute; top:100%; left:0; margin-top:4px; padding:4px 8px; font-size:11px; color:#f5a623; background:#1a1a1a; border:1px solid #f5a623; border-radius:4px; white-space:nowrap; z-index:1000; pointer-events:none;"></div>
@@ -1471,6 +1471,10 @@
                             <input type="checkbox" id="show-power-nfer-tags" checked>
                             <label for="show-power-nfer-tags">Show 2fer / 3fer Tags</label>
                         </div>
+                        <div class="info-row checkbox-row" data-tooltip="Show Circuit Amps, Print each circuit's amps against its breaker (16.2 A of 20 A) on its tag: at average on a screen planned by average, else at max. Off by default; an OVER warning always shows.">
+                            <input type="checkbox" id="show-power-circuit-amps">
+                            <label for="show-power-circuit-amps">Show Circuit Amps</label>
+                        </div>
                         <div class="info-row checkbox-row" data-tooltip="Show Cable Tags, Print each circuit's cable (10' TRUE1) beside its label. Off by default; turn on for the per-screen docs." data-cable-unit-tip="Show Cable Tags, Print each circuit's cable ({len:10:3} TRUE1) beside its label. Off by default; turn on for the per-screen docs.">
                             <input type="checkbox" id="show-power-cable-tags">
                             <label for="show-power-cable-tags">Show Cable Tags</label>
@@ -1500,7 +1504,7 @@
                                 <input type="number" id="power-voltage-custom" min="1" max="1000" step="1" autocomplete="off" placeholder="V" style="width: 52px; display: none;">
                             </div>
                         </div>
-                        <div class="info-row" data-tooltip="Amperage, the size of the breaker each circuit is on (type the breaker, not the usable amps). A US circuit carries a continuous load to 80% of it, so a 20 A breaker gives 16 A usable. UK/EU circuits, and US distros with 100% rated breakers, use the whole breaker. Plugged into a distro, the circuits use the breaker of the output they are on instead. On an Edison breakout, 15 A is a 5-15 outlet and 20 A a 5-20. The usable amps show beside it.">
+                        <div class="info-row" data-tooltip="Amperage, the size of the breaker each circuit is on (type the breaker, not the usable amps). A screen on no distro uses the whole breaker. Plugged into a US distro, a circuit carries a continuous load to 80% of the breaker, so a 20 A breaker gives 16 A usable, unless the distro has 100% rated breakers. UK/EU distros use the whole breaker. Plugged into a distro, the circuits use the breaker of the output they are on instead. On an Edison breakout, 15 A is a 5-15 outlet and 20 A a 5-20. The usable amps show beside it.">
                             <label>Amperage (A)</label>
                             <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
                                 <select id="power-amperage-select" class="info-select" style="width: 76px;">
@@ -3201,6 +3205,7 @@
                     <span style="font-size: 11px; color: #aaa;">Quantities, labels, notes, hidden and added rows.</span>
                 </div>
                 <div style="margin-top: 6px; font-size: 11px; color: #777;">Positions are your screen groups; an ungrouped screen is its own position. Fiber trunk home runs are not listed.</div>
+                <div id="export-pull-sheet-no-length" class="pull-no-length" style="display: none;"></div>
             </div>
 
             <!-- Binder (format binder only): the show as a DRAWING SET - one
@@ -3264,14 +3269,17 @@
                         <label style="display: flex; align-items: center; gap: 5px; cursor: pointer;"><input type="radio" name="export-binder-side" id="export-binder-side-both" value="both" checked> Both</label>
                     </div>
                     <!-- Full or Simple (owner, 2026-11-18): Simple swaps each
-                         screen's sheets for one Power Wiring and one Data Wiring
-                         sheet a stagehand can carry, the drawing with its rulers
-                         over its tables. Saved with the show, like the checkboxes
+                         screen's sheets for the Power and Data drawings a
+                         stagehand can carry - its maps, its wiring drawings or
+                         both, the Sheets row's Maps and Wiring boxes
+                         (2026-12-15) - with rulers, the fiber that feeds each
+                         screen on its data map, and no tables (2026-12-16).
+                         Saved with the show, like the checkboxes
                          (project.binder.sheets.mode). -->
                     <div style="display: flex; gap: 14px; align-items: center; font-size: 12px; color: #aaa;">
-                        <span style="flex: none; width: 92px;" data-tooltip="Full prints every sheet. Simple gives each screen one Power Wiring and one Data Wiring sheet, and its Header/Footer sheet, each the drawing with its rulers and its tables under it. Saved with the show.">Mode</span>
+                        <span style="flex: none; width: 92px;" data-tooltip="Full prints every sheet. Simple gives each screen the Power and Data drawings picked under Sheets (Maps, Wiring or both) and its Header/Footer sheet, each drawing as large as the sheet takes, with no tables. Saved with the show.">Mode</span>
                         <label style="display: flex; align-items: center; gap: 5px; cursor: pointer;" data-tooltip="Every sheet: each screen's Power and Data maps and their wiring sheets."><input type="radio" name="export-binder-mode" id="export-binder-mode-full" value="full" checked> Full</label>
-                        <label id="export-binder-mode-simple-label" style="display: flex; align-items: center; gap: 5px; cursor: pointer;" data-tooltip="A sheet per job: each screen's wiring drawing with its row and column rulers, its circuits or ports and its cables under it. No FACTS on them, and no FACTS sheet."><input type="radio" name="export-binder-mode" id="export-binder-mode-simple" value="simple"> Simple</label>
+                        <label id="export-binder-mode-simple-label" style="display: flex; align-items: center; gap: 5px; cursor: pointer;" data-tooltip="A sheet per job: each screen's map, its wiring drawing or both (Maps and Wiring under Sheets), with row and column rulers. A data map lists the fiber that feeds the screen, box by box. No tables, and no FACTS sheet."><input type="radio" name="export-binder-mode" id="export-binder-mode-simple" value="simple"> Simple</label>
                     </div>
                     <!-- One Front / Rear choice for the whole set: the side the
                          Power and Data maps (and the wiring sheets' walls) are
@@ -3302,7 +3310,8 @@
                         <label id="export-binder-facts-label" style="display: flex; align-items: center; gap: 5px; cursor: pointer; flex: none; white-space: nowrap; line-height: 20px;" data-tooltip="The FACTS sheet, right after the overview, for the whole show or one screen: a row per screen with its size, panels, resolution, watts, amps, circuits, the distro and legs it is powered from, and ports, and their totals, with notes on each service's load and any wall load. Uncheck it to leave the sheet out; the contents and the sheet numbers close up without it. Full only: Simple never prints it, so the checkbox is hidden there. A new show starts from Preferences."><input type="checkbox" id="export-binder-facts" checked> Facts</label>
                         <label style="display: flex; align-items: center; gap: 5px; cursor: pointer; flex: none; white-space: nowrap; line-height: 20px;" data-tooltip="A pull sheet per position with checkboxes (3.x, or 4.x after a Fiber sheet), and the show-wide pull list at the back."><input type="checkbox" id="export-binder-pull" checked> Pull sheets</label>
                         <label style="display: flex; align-items: center; gap: 5px; cursor: pointer; flex: none; white-space: nowrap; line-height: 20px;" data-tooltip="One sheet per distro and per processor at the back (4.x, or 5.x after a Fiber sheet)."><input type="checkbox" id="export-binder-hardware" checked> Hardware</label>
-                        <label id="export-binder-wiring-label" style="display: flex; align-items: center; gap: 5px; cursor: pointer; flex: none; white-space: nowrap; line-height: 20px;" data-tooltip="A wiring sheet behind each map (2.x): Power Wiring right after a screen's Power sheet, every circuit wired to its breakout; Data Wiring right after its Data sheet, every port wired to its socket. Each follows its own map: Maps on Power gives no Data Wiring sheet, and the other way round. In Simple, checked, each screen's Power and Data sheets show the wiring drawing; unchecked, they show the map, with the same tables under it."><input type="checkbox" id="export-binder-wiring" checked> Wiring</label>
+                        <label id="export-binder-simpleMaps-label" style="display: none; align-items: center; gap: 5px; cursor: pointer; flex: none; white-space: nowrap; line-height: 20px;" data-tooltip="Simple only: each screen's plain Power and Data sheets, the map with no wires. A Data map lists the fiber that feeds the screen. With Wiring checked too, each side prints its map, then its wiring drawing. One of Maps and Wiring is always on: unchecking the last one checks the other. Full always prints its maps."><input type="checkbox" id="export-binder-simpleMaps" checked> Maps</label>
+                        <label id="export-binder-wiring-label" style="display: flex; align-items: center; gap: 5px; cursor: pointer; flex: none; white-space: nowrap; line-height: 20px;" data-tooltip="A wiring sheet behind each map (2.x): Power Wiring right after a screen's Power sheet, every circuit wired to its breakout; Data Wiring right after its Data sheet, every port wired to its socket. Each follows its own map: Maps on Power gives no Data Wiring sheet, and the other way round. In Simple, each screen's Power and Data wiring drawings, alone or after its maps where Maps is checked too. One of Maps and Wiring is always on there: unchecking the last one checks the other."><input type="checkbox" id="export-binder-wiring" checked> Wiring</label>
                         <label id="export-binder-fiber-label" style="display: flex; align-items: center; gap: 5px; cursor: pointer; flex: none; white-space: nowrap; line-height: 20px;" data-tooltip="One Fiber sheet right after the screens, before the pull sheets (3.x), where the show uses fiber: every processor to its breakout boxes, a row per link, with the strand maps and the fiber cables to pull. XD links on a Cat snake get a Cat snake sheet of their own after it, a channel per row, with or without fiber."><input type="checkbox" id="export-binder-fiber" checked> Fiber</label>
                         <label style="display: flex; align-items: center; gap: 5px; cursor: pointer; flex: none; white-space: nowrap; line-height: 20px;" data-tooltip="A Header/Footer sheet for each screen or group that has header or footer bars (2.x): the wall with its bars drawn above and below it, and a table of the bars it needs. A group follows the Header/Footer tab's Names switch. Screens with none print no Header/Footer sheet."><input type="checkbox" id="export-binder-rigging" checked> Header/Footer</label>
                         <label id="export-binder-network-label" style="display: flex; align-items: center; gap: 5px; cursor: pointer; flex: none; white-space: nowrap; line-height: 20px;" data-tooltip="Network page, one table of every processor and backup unit with its IP, subnet, gateway and note, after the processor sheets. Offered once a processor has an IP."><input type="checkbox" id="export-binder-network" checked> Network</label>
@@ -3433,6 +3442,7 @@
             <div class="pull-sheet-footer">
                 <button type="button" id="pull-sheet-export-xlsx" class="btn" data-tooltip="Save the pull-sheet workbook (.xlsx) with these edits applied.">Export Pull Sheet</button>
                 <button type="button" id="pull-sheet-export-binder" class="btn" data-tooltip="Save the binder (PDF) with these edits on its pull pages.">Export Binder</button>
+                <span id="pull-sheet-no-length" class="pull-no-length" style="display: none;"></span>
                 <span style="flex: 1;"></span>
                 <button type="button" id="pull-sheet-close" class="btn">Close</button>
             </div>
@@ -3837,6 +3847,7 @@
                                 <label class="pm-check"><input type="checkbox" id="pref-binder-facts"> Facts</label>
                                 <label class="pm-check"><input type="checkbox" id="pref-binder-pull"> Pull sheets</label>
                                 <label class="pm-check"><input type="checkbox" id="pref-binder-hardware"> Hardware</label>
+                                <label class="pm-check" data-tooltip="Simple only: each screen's plain Power and Data maps, with no wires. Full always prints its maps."><input type="checkbox" id="pref-binder-simple-maps"> Maps (Simple)</label>
                                 <label class="pm-check"><input type="checkbox" id="pref-binder-wiring"> Wiring</label>
                                 <label class="pm-check"><input type="checkbox" id="pref-binder-fiber"> Fiber</label>
                                 <label class="pm-check"><input type="checkbox" id="pref-binder-rigging"> Header/Footer</label>

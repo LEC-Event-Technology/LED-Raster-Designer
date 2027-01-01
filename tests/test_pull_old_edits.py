@@ -113,6 +113,14 @@ RESOLVE_CASES = [
     # the old name is the bar's row now
     ('Header Bar - Double|EA', ['Header Bar, Double|EA'], 'Header Bar, Double|EA'),
     ('Footer Bar - Corner (1 panel)|EA', [], 'Footer Bar, Corner (1 panel)|EA'),
+    # a distro with no Type was "Distro", and is its rating now (owner,
+    # 2026-12-15): the one such row, not either of two; a row that still
+    # reads "Distro" is itself, and a typed Type never takes it
+    ('Distro|EA', ['400 A Distro|EA', 'Big rack|EA'], '400 A Distro|EA'),
+    ('Distro|EA', ['62.5 A Distro|EA'], '62.5 A Distro|EA'),
+    ('Distro|EA', ['400 A Distro|EA', '200 A Distro|EA'], 'Distro|EA'),
+    ('Distro|EA', ['400 A Distro|EA', 'Distro|EA'], 'Distro|EA'),
+    ('Distro|EA', ['Big rack|EA'], 'Distro|EA'),
     ("Cat6 Snake|100'|snake:a", ["Cat6 Snake|100'|snake:b"], "Cat6 Snake|100'|snake:a"),
 ]
 
@@ -194,8 +202,9 @@ def test_old_data_edits_land_on_the_snake_cat6_and_ethercon_rows(seeded):
 
 
 def test_old_jumper_and_splitter_edits_follow_the_panel_input(seeded):
-    """WALL-B made a powerCON screen: its "Tru-1 Power Jump" edit lands on
-    its powerCON jumper row. CENTER's "Edison 2fer|EA" is its TRUE1 2fer,
+    """WALL-B made a powerCON screen: its "Tru-1 Power Jump" edit, keyed with
+    its name, lands on the group's powerCON jumper row, which covers WALL-B
+    alone (owner, 2026-12-15: a group's jumpers are one row). CENTER's "Edison 2fer|EA" is its TRUE1 2fer,
     and its powerCON 2fer once its panel input is powerCON."""
     pg, ids, errors = seeded
     g1, center = pg.evaluate(POS_JS, 'SR Beach'), pg.evaluate(POS_JS, 'CENTER')
@@ -207,7 +216,7 @@ def test_old_jumper_and_splitter_edits_follow_the_panel_input(seeded):
         B.powerBreakoutType = 'soca-powercon';
         app._circuitTailCache = null;
         const jump = app.buildPullList().positions.find(p => app.pullPositionKey(p) === g1)
-            .rows.find(r => r.type === 'powerCON Power Jump' && r.split === 'WALL-B');
+            .rows.find(r => r.type === 'powerCON Power Jump' && r.label === 'WALL-B');
         const oldJump = `Tru-1 Power Jump|${jump.length}|WALL-B`;
         app.project.pullSheetEdits = { positions: {
             [g1]: { rows: [{ key: oldJump, notes: 'old jumper' }], added: [] },
@@ -219,7 +228,7 @@ def test_old_jumper_and_splitter_edits_follow_the_panel_input(seeded):
             const pos = (k) => sheet.positions.find(p => app.pullPositionKey(p) === k).rows;
             return {
                 jump: pos(g1).filter(r => /Power Jump$/.test(r.type) && r.notes)
-                    .map(r => [r.type, r.split, r.notes]),
+                    .map(r => [r.type, r.label, r.notes]),
                 fer: pos(center).filter(r => /fer$/.test(r.type)).map(r => [r.type, r.qty]),
                 stale: app.pullSheetStaleEdits().map(s => s.key),
             };
@@ -242,6 +251,54 @@ def test_old_jumper_and_splitter_edits_follow_the_panel_input(seeded):
     assert out['powercon']['fer'] == [['powerCON 2fer', 5]], out
     assert out['powercon']['stale'] == [], out
     assert out['stored'] == [{'key': 'powerCON 2fer|EA', 'qty': 5, 'removed': True}], out
+    assert errors == [], errors
+
+
+def test_old_edits_on_the_distro_row(seeded):
+    """A count and a label, then a hide, kept on the old "Distro|EA" row land
+    on the one "400 A Distro" row, and an edit made now takes its key. With
+    distros of two ratings at the position the hide covers both rows and a
+    count is stale, named by both (owner, 2026-12-15)."""
+    pg, ids, errors = seeded
+    out = pg.evaluate("""() => {
+        const app = window.app;
+        const fresh = () => { app._circuitTailCache = null; return app.buildPullList(); };
+        const key = app.pullPositionKey(fresh().positions.find(p => p.rows.some(r => r.type === '400 A Distro')));
+        const read = (rows) => {
+            app.project.pullSheetEdits = { positions: { [key]: { rows, added: [] } } };
+            const engine = fresh(), sheet = app.buildPullSheet();
+            const stale = app.pullSheetStaleEdits(engine);
+            const pos = engine.positions.find(p => app.pullPositionKey(p) === key);
+            return { rows: sheet.positions.find(p => app.pullPositionKey(p) === key).rows
+                         .filter(r => /Distro$/.test(r.type)).map(r => [r.type, r.qty, r.label]),
+                     stale: stale.map(s => app._pullStaleKeyText(s.key, pos.rows.map(r => app.pullRowKey(r)))) };
+        };
+        const out = { count: read([{ key: 'Distro|EA', qty: 3, label: 'MAINS' }]),
+                      hide: read([{ key: 'Distro|EA', removed: true }]) };
+        read([{ key: 'Distro|EA', qty: 3 }]);
+        app.setPullSheetRowEdit(key, '400 A Distro|EA', { qty: 4 });
+        out.stored = JSON.parse(JSON.stringify(app.project.pullSheetEdits.positions[key].rows));
+        // a second distro, 200 A, fed thru from the first, pulled beside it
+        const d = app.getDistros()[0], keep = app.project.distros;
+        app.project.distros = [{ ...d, ratingA: 200, id: 'dx', name: 'THRU' }, { ...d, feeder: { from: 'dx' } }];
+        app.getDistros();
+        out.two = read([]);
+        out.twoCount = read([{ key: 'Distro|EA', qty: 9 }]);
+        out.twoHide = read([{ key: 'Distro|EA', removed: true }]);
+        app.project.distros = keep;
+        app.getDistros();
+        delete app.project.pullSheetEdits;
+        app._circuitTailCache = null;
+        return out;
+    }""")
+    assert out['count'] == {'rows': [['400 A Distro', 3, 'MAINS']], 'stale': []}, out
+    assert out['hide'] == {'rows': [], 'stale': []}, out
+    assert out['stored'] == [{'key': '400 A Distro|EA', 'qty': 4}], out
+    assert sorted(r[0] for r in out['two']['rows']) == ['200 A Distro', '400 A Distro'], out
+    assert out['twoCount']['rows'] == out['two']['rows'], out
+    assert len(out['twoCount']['stale']) == 1 and set(out['twoCount']['stale'][0][0].split(' / ')) == {
+        '200 A Distro', '400 A Distro'}, out
+    assert out['twoHide'] == {'rows': [], 'stale': []}, out
     assert errors == [], errors
 
 

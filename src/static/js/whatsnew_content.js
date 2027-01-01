@@ -18,6 +18,21 @@
  *   h: short heading, d: one or two plain sentences. No markup, no emoji.
  */
 window.WHATS_NEW_CONTENT = {
+    '1.7.5': {
+        title: 'A screen on no distro gets its whole breaker, and average power counts at the distro',
+        items: [
+            { h: 'The whole breaker on no distro',
+              d: 'Set the Amperage to 20 A and a screen on no distro packs 20 A a circuit. Plugged into a US distro with standard breakers it packs to 80%, and with 100% rated breakers to the whole breaker.' },
+            { h: 'Asked before the cabling changes',
+              d: 'Plugging into a US distro with standard breakers asks first when the circuits would be laid out again, and says how many there are now and how many there would be. Pick Allow, Set to 100% rated, or Cancel.' },
+            { h: 'Average power counts at the distro',
+              d: 'Screens planned by average power count at their average in distro and service loads, the main breaker check, phase balance and the binder. Hover a load to see it at max.' },
+            { h: 'Your saved shows stay as they were',
+              d: 'A show saved before keeps its circuits until you edit a screen\'s power, and the screen\'s power section says so. Then it packs to the whole breaker.' },
+            { h: 'Big walls in the binder',
+              d: 'The Power Wiring sheet of a big wall shows every breakout box, and no cable runs through a box it doesn\'t plug into or over a box\'s name. A crowded sheet is laid out wider instead, and a big wall\'s binder builds in seconds.' },
+        ]
+    },
     '1.7.1': {
         title: 'Turn a screen on the Show Look tab, turn a logo or a label, X and Y on a turned screen, and a corner between two screens',
         items: [
@@ -49,7 +64,7 @@ window.WHATS_NEW_CONTENT = {
             { h: 'Average power and mixed power',
               d: 'With Plan circuits by average power on, each circuit shows its average amps against its breaker, like 17.1 A of 20 A. One screen can also take power from different kinds of source, like a Socapex and an L21-30 Edison box.' },
             { h: 'IP addresses, and a binder for the crew',
-              d: 'Each processor takes an IP address under Network on its gear, and the binder prints them all on a Network page. The binder also has one FACTS sheet for the show, and Simple gives each screen just a Power Wiring and a Data Wiring sheet.' },
+              d: 'Each processor takes an IP address under Network on its gear, and the binder prints them all on a Network page. The binder also has one FACTS sheet for the show, and Simple gives each screen just its Power and Data drawings, as large as the sheet takes, with no tables.' },
             { h: 'A guide for each part of the app',
               d: 'Help > Guides has a guide for Pixel Map, Data, Power, Header/Footer and Curves, 3D and Output, IDM, and Binder and Exports, each on a demo show of its own. Show me plays just the steps new in this version.' },
             { h: 'Check paperwork you\'ve already ordered from',

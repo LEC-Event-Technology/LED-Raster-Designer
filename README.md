@@ -1,4 +1,4 @@
-<h1 align="center">LEC Pixel Map Server v1.7.3</h1>
+<h1 align="center">LEC Pixel Map Server v1.7.7</h1>
 
 <p align="center"><strong>Based on LED Raster Designer, and modified.</strong></p>
 

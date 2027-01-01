@@ -53,7 +53,9 @@ const RENDER_OVERLAYS = {
     _renderCrossMemberPaths: { kind: 'runs across the group', why: 'group' },
     drawCableTag: {
         kind: (r, args) => (args[6] === 'gang' ? '2fer tags' : 'cable tags'),
-        why: (r, args) => (args[6] === 'gang' ? 'showPowerNferTags'
+        // (a circuit's pill: its 2fer / 3fer, its amps when Show Circuit
+        // Amps is on, its OVER always)
+        why: (r, args) => (args[6] === 'gang' ? 'showPowerNferTags / showPowerCircuitAmps / OVER'
             : view(r) === 'power' ? 'showPowerCableTags' : 'showDataCableTags'),
     },
     renderSocaBrackets: { kind: 'multi brackets', count: 'label:band',
@@ -116,7 +118,7 @@ const BINDER_OVERLAYS = {
     _bViewBand: { kind: 'view band', furniture: true },
     _bStageLine: { kind: 'stage line', why: 'stage sides' },
     _bDrawLayout: { kind: 'tables', furniture: true },
-    _bSimpleTables: { kind: 'tables', furniture: true },
+    _bStripDraw: { kind: 'sheet lines', furniture: true },
 };
 
 // ── geometry ─────────────────────────────────────────────────────────────

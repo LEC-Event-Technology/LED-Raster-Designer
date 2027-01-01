@@ -165,6 +165,17 @@ def test_a_tab_in_use_stays(page):
     _asleep(page)
 
 
+def test_a_tab_waiting_for_an_export_stays(page):
+    """The app still works on this page's export: nobody has left."""
+    held = []
+    page.route('**/api/export/held', lambda route: held.append(route))
+    page.evaluate("() => { window.fetch('/api/export/held', { method: 'POST' }); }")
+    page.wait_for_timeout(3000)
+    assert held and page.evaluate("window.app.socket.connected") is True
+    held[0].fulfill(status=200, body='')
+    _asleep(page)
+
+
 def test_it_comes_back_in_place_with_what_changed_meanwhile(server, page):
     """The same run: the undo history stays, and a change made while the tab
     was away is on it."""

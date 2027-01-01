@@ -10,9 +10,10 @@ on S1 with a footer; an H9 at 10.0.0.20.
     overview's SHOW TOTALS and the FACTS sheet.
   * POWER IN on a single hot names its amps, "P1 · 48.0".
   * SIMPLE SHEETS BESIDE. The map a Simple set prints with the Wiring checkbox
-    off, and the Simple Header/Footer sheet, put a tall narrow wall's
-    tables beside it where that makes the wall a quarter bigger.
-  * BARS. The simple BARS table lists the corner piece where it hangs.
+    off, and the Simple Header/Footer sheet, never keep a tall narrow wall
+    small over its tables: they stood beside it, and since 2026-12-16 a
+    Simple sheet has none - the wall stands up a portrait page.
+  * BARS. The simple Header/Footer sheet's totals count the corner piece.
   * PULL ORDER. The Pull Sheet editor and the workbook run the positions in
     the Screen order, as the binder's pull sheets do.
   * PULL CELLS. A short list (8 names or fewer) prints every name.
@@ -305,52 +306,35 @@ SIMPLE_TITLES = {
 
 
 @pytest.mark.parametrize('wiring,which', [(False, 'map'), (False, 'data'), (False, 'rigging'), (True, 'rigging')])
-def test_a_tall_walls_simple_sheets_put_their_tables_beside_it(show, wiring, which):
-    """On a tall narrow wall every Simple sheet stands its tables beside
-    the drawing - each clear of the drawing and inside the drawing area -
-    and its wall at least a quarter bigger than with them under it."""
+def test_a_tall_walls_simple_sheets_stand_up_a_portrait_page(show, wiring, which):
+    """A tall narrow wall's Simple sheets stand it up a portrait page, wider
+    than any landscape layout and clear of the lines that go with it, with
+    no table on them (owner, 2026-12-16; their tables stood beside the
+    wall)."""
     pg, errors = show
     opts = _opts(mode='simple', wiring=wiring)
     out = pg.evaluate(TABLES_JS, [opts, SIMPLE_TITLES[which]])
     assert out['found'], which
     s = out['simple']
-    assert s['beside'] is True, s
+    assert s['turned'] is True, s
     wall = s['wall']
-    for t in s['tables']:
-        assert t['x'] >= wall['x'] + wall['w'], (t, wall)
-        if s.get('drawing'):
-            d = s['drawing']
-            assert t['x'] >= d['x'] + d['w'], (t, d)
-    # with them under it, as the sheet would have printed them
-    under = pg.evaluate("""([opts, title]) => {
-        const app = window.app;
-        const own = Object.prototype.hasOwnProperty.call(app, '_bSimpleMapBeside');
-        const orig = app._bSimpleMapBeside;
-        app._bSimpleMapBeside = () => null;
-        try {
-            const idx = app.planBinder(opts).findIndex(p => p.sheetTitle === title);
-            return app.renderBinderPage(opts, idx).simple;
-        } finally { if (own) app._bSimpleMapBeside = orig; else delete app._bSimpleMapBeside; }
-    }""", [opts, SIMPLE_TITLES[which]])
-    assert under['beside'] is False, under
-    area = lambda w: w['w'] * w['h']  # noqa: E731
-    assert area(wall) >= 1.25 * area(under['wall']), (wall, under['wall'])
-    # a wide wall keeps its tables under it
+    tried = {t['how']: t for t in s['tried']}
+    assert wall['w'] >= max(t['w'] for k, t in tried.items() if not k.startswith('portrait')) - 1, (wall, tried)
+    for t in s['strips']:
+        assert t['x'] >= wall['x'] + wall['w'] or t['y'] >= wall['y'] + wall['h'], (t, wall)
+    assert not {'CIRCUITS', 'PORTS', 'CABLES THIS SCREEN', 'BARS', 'TOTALS'} & set(out['texts']), out['texts']
+    # a wide wall's page is never turned
     wide = pg.evaluate(TABLES_JS, [opts, SIMPLE_TITLES[which].replace('TALL NARROW', 'ONE PHASE')])
     if wide['found']:
-        assert wide['simple']['beside'] is False, wide['simple']
+        assert wide['simple']['turned'] is False, wide['simple']
     assert errors == [], errors
 
 
-def test_the_simple_bars_table_lists_the_corner_piece(show):
+def test_the_simple_bars_totals_count_the_corner_piece(show):
     pg, errors = show
     out = pg.evaluate(TABLES_JS, [_opts(mode='simple'), 'ONE PHASE · HEADER/FOOTER · FRONT VIEW'])
-    bars = _table(out, r'^Bars$')
-    assert [r[1:3] for r in bars['rows']] == [
-        ['Footer Bar, Single', '1'], ['Footer Bar, Double', '2-3'], ['Footer Bar, Corner (1 panel)', '4'],
-        ['Footer Bar, Double', '5-6'], ['Footer Bar, Double', '7-8']], bars['rows']
-    totals = _table(out, r'^Totals$')
-    assert ['Footer total', '5'] in totals['rows'], totals['rows']
+    said = [t for b in out['simple']['strips'] if b['kind'] == 'totals' for t in b['texts']]
+    assert said == ['Footer total 5 · 1 × Footer Bar, Single · 3 × Footer Bar, Double · 1 × Footer Bar, Corner (1 panel)'], said
     assert errors == [], errors
 
 

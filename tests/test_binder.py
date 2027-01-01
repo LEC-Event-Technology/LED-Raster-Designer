@@ -684,14 +684,15 @@ def test_the_printer_sheet_has_no_color_and_a_dash_per_circuit(page):
 def test_cable_tags_follow_the_screens_switch(page):
     pg, ids = page
     on = _render(pg, SHOW, 'WALL-A - Power - Front View')['mapTexts']
-    assert "10' TRUE1" in on and _on_map(on, 'SR1-1'), on
+    # (a tag is its length over its connector, two texts, 2026-12-16)
+    assert "10' TRUE1" in ' '.join(on) and _on_map(on, 'SR1-1'), on
     off = _render(pg, SHOW, 'WALL-B - Power - Front View')['mapTexts']
-    assert _on_map(off, 'SR2-1') and "6' TRUE1" not in off, off
+    assert _on_map(off, 'SR2-1') and "6' TRUE1" not in ' '.join(off), off
     # flip WALL-A off, and the tag leaves the map
     pg.evaluate("(id) => { window.app.project.layers.find(l => l.id === id).showPowerCableTags = false; }", ids['a'])
     try:
         flipped = _render(pg, SHOW, 'WALL-A - Power - Front View')['mapTexts']
-        assert "10' TRUE1" not in flipped and _on_map(flipped, 'SR1-1'), flipped
+        assert "10' TRUE1" not in ' '.join(flipped) and _on_map(flipped, 'SR1-1'), flipped
     finally:
         pg.evaluate("(id) => { window.app.project.layers.find(l => l.id === id).showPowerCableTags = true; }", ids['a'])
 
@@ -865,7 +866,8 @@ def test_the_pdf_route_receives_one_display_list_per_sheet(page):
     PNG, JPEG = 'data:image/png;base64,', 'data:image/jpeg;base64,'
     for kind, ids_, ops_, kinds_, rects in zip(out['kindsByPage'], out['imageIds'], out['imageOps'],
                                                out['imageKinds'], out['imageRects']):
-        if kind == 'wiring' and len(rects) > 1 and kinds_[-1] == PNG:
+        # (the Overview's plates too, over its screens' outlines, 2026-12-15)
+        if kind in ('wiring', 'overview') and len(rects) > 1 and kinds_[-1] == PNG and rects[-1] != rects[0]:
             (mx, my, mw, mh), (px, py, pw, ph) = rects[-2], rects[-1]
             assert mx <= px and my <= py and px + pw <= mx + mw + 0.5 and py + ph <= my + mh + 0.5, (kind, rects)
             ids_, ops_, kinds_, rects = ids_[:-1], ops_[:-1], kinds_[:-1], rects[:-1]
@@ -1083,9 +1085,11 @@ def test_a_rear_export_names_the_side_on_every_screen_sheet_and_leaves_the_toggl
         binder = [p for p in rear['paints'] if p['export']]
         maps = [p for p in binder if p['view'] in ('power', 'data-flow')]
         show = [p for p in binder if p['view'] == 'show-look']
-        assert len(maps) >= 12 and len(show) == 1, [p['view'] for p in binder]
+        # (the overview twice: its map, then its name plates alone, laid
+        # over the screens' outlines, 2026-12-15)
+        assert len(maps) >= 12 and len(show) == 2, [p['view'] for p in binder]
         assert all(all(k == ['back', 'back'] for k in p['keys']) for p in maps), maps[0]
-        assert all(k == ['front', 'front'] for k in show[0]['keys']), show[0]
+        assert all(k == ['front', 'front'] for p in show for k in p['keys']), show
         assert {p['view'] for p in binder} == {'power', 'data-flow', 'show-look'}, binder
         live = [p for p in rear['paints'] if not p['export']]
         assert all(p['keys'] == mixed for p in live), live
@@ -1213,6 +1217,11 @@ def test_every_sheet_record_is_a_display_list_of_its_texts(page):
                 assert len(o['points']) >= 2 and o['width'] > 0 and isinstance(o['dash'], list), o
                 assert re.fullmatch(r'#[0-9a-f]{6}', o['stroke']), o
         images = [o for o in ops if o['op'] == 'image']
+        if kind == 'overview':
+            # (its screens' name plates over their outlines, _bLayPlates)
+            assert len(images) == 2 and len(out['plates']) == 1, (title, images, out['plates'])
+            assert all(abs(images[1][k] - out['plates'][0][k]) < 0.05 for k in 'xywh'), (images, out['plates'])
+            images, rec['imageIds'] = images[:1], rec['imageIds'][:1]
         if kind in ('overview', 'power', 'data'):
             assert len(images) == 1 and [o['id'] for o in images] == rec['imageIds'], (title, images, rec['imageIds'])
             im = images[0]
@@ -2521,7 +2530,8 @@ def test_a_logo_heads_the_title_block_on_every_sheet_and_reaches_the_pdf(page):
             assert im['w'] == TB_W - 36 and abs(im['w'] / im['h'] - 4) < 0.05, (title, im)     # fitted to the width, 4:1
             assert abs((im['x'] + im['w'] / 2) - (TB_X + TB_W / 2)) <= 1 and abs((im['y'] + im['h'] / 2) - (PAD + h_logo / 2)) <= 1, (title, im)
             # (a wiring sheet's name plate is one more, laid last: _bLayPlates)
-            plate = 1 if kind == 'wiring' and r['plates'] else 0
+            # (and the Overview's)
+            plate = 1 if kind in ('wiring', 'overview') and r['plates'] else 0
             assert len(r['images']) == {'overview': 2, 'power': 2, 'data': 2, 'wiring': 2}.get(kind, 1) + plate, (title, r['images'])
             assert not [t for t in r['texts'] if t in ('Notes', 'US', 'DS')], (title, r['texts'][:30])
             if r['pdf']:
@@ -2533,7 +2543,7 @@ def test_a_logo_heads_the_title_block_on_every_sheet_and_reaches_the_pdf(page):
         pdf_page = PdfReader(io.BytesIO(base64.b64decode(first_full['b64']))).pages[0]
         xobjects = pdf_page['/Resources'].get('/XObject', {})
         images = [x for x in xobjects.values() if x.get_object().get('/Subtype') == '/Image']
-        assert len(images) == 2, len(images)
+        assert len(images) == 3, len(images)
         # Remove: the show's logo cleared, no box, no image on a pull sheet
         gone = pg.evaluate("""async () => {
             const app = window.app;
@@ -2703,10 +2713,11 @@ def test_a_box_delivering_the_port_is_listed_instead_of_the_card(page):
         band = "CVT4K-S A-B · OPT 1-2 · 16 ports · 12 Tac Fiber 250'"
         assert band in texts, texts
         i = texts.index(band)
-        # a placed port with no home run typed says so, as CABLES THIS
-        # SCREEN does (owner, 2026-10-22) - '—' is for an empty cell
+        # a placed port with no home run typed is an empty HOME RUN cell
+        # (owner, 2026-12-15, replacing the 2026-10-22 "etherCON no length")
         assert texts[i + 1:i + 8] == ['PORT', 'OUTPUT', 'HOME RUN', 'PANELS',
-                                      'SR-1', 'CVT4K-S A-B · 1', 'etherCON no length'], texts[i:i + 10]
+                                      'SR-1', 'CVT4K-S A-B · 1', ''], texts[i:i + 10]
+        assert not [t for t in texts if 'etherCON' in t], texts
         assert not [t for t in texts if t.startswith('H9 SR ·')], 'the card is not listed where the box delivers'
         k = texts.index('CABLES THIS SCREEN')
         assert texts[k + 4:k + 7] == ['12 Tac Fiber', "250'", '1'], texts[k:k + 12]
@@ -2725,7 +2736,7 @@ def test_a_box_delivering_the_port_is_listed_instead_of_the_card(page):
         # left out (2026-10-18), the port's run beside it
         assert 'SR · 1' not in texts and 'OUTPUT' not in texts
         i = texts.index('SR-1')
-        assert texts[i - 3:i + 2] == ['PORT', 'HOME RUN', 'PANELS', 'SR-1', 'etherCON no length'], texts[i - 4:i + 3]
+        assert texts[i - 3:i + 2] == ['PORT', 'HOME RUN', 'PANELS', 'SR-1', ''], texts[i - 4:i + 3]
         # the processor sheet: the box under its card, with its fiber
         proc = _render(pg, SHOW, PROC)['texts']
         b = proc.index('BREAKOUT BOXES')
@@ -2781,7 +2792,7 @@ def test_a_box_delivering_the_port_is_listed_instead_of_the_card(page):
             # so neither half prints OUTPUT (2026-10-18)
             assert texts[j + 4:j + 9] == ['PORT', 'HOME RUN', 'PORT', 'HOME RUN', 'PANELS'], texts[j:j + 12]
             i = texts.index('SR-1')
-            assert i > j and texts[i:i + 4] == ['SR-1', 'etherCON no length', 'BK-1', 'etherCON no length'], texts[i:i + 8]
+            assert i > j and texts[i:i + 4] == ['SR-1', '', 'BK-1', ''], texts[i:i + 8]
             assert 'SR · 1' not in texts and 'BK · 1' not in texts
             assert not [t for t in texts if t.endswith('…')]
         finally:
@@ -2824,7 +2835,7 @@ def test_the_port_cell_reads_a_long_label_whole(page):
         texts = out['texts']
         assert 'SR A-1' in texts, texts
         i = texts.index('SR A-1')
-        assert texts[i:i + 3] == ['SR A-1', 'H9 SR A · 1', 'Cat6 no length'], texts[i:i + 6]
+        assert texts[i:i + 3] == ['SR A-1', 'H9 SR A · 1', ''], texts[i:i + 6]
         assert not [t for t in texts if t.endswith('…')], [t for t in texts if t.endswith('…')]
         assert _on_map(out['mapTexts'], 'SR A-1'), out['mapTexts']
     finally:
@@ -3305,7 +3316,7 @@ def test_smoke_live_show_b(page):
     # the map: every label, and the typed cables as tags (the screen's switch is on);
     # and the screen's name plate where the app draws it on the Power tab
     # (2026-11-21: crews asked for the name on the wall)
-    assert _on_map(main['mapTexts'], 'SR1-1') and "10' TRUE1" in main['mapTexts'], main['mapTexts'][:20]
+    assert _on_map(main['mapTexts'], 'SR1-1') and "10' TRUE1" in ' '.join(main['mapTexts']), main['mapTexts'][:20]
     assert _on_map(main['mapTexts'], 'SR - MAIN'), main['mapTexts'][:40]
     # the band rule: every band is followed straight by its headings and
     # then its first circuit (2026-09-26: the band above the headings)

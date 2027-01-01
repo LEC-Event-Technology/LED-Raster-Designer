@@ -174,7 +174,7 @@ export const DISTRO_INPUTS = [
 ];
 
 // The breaker a new row starts with, by region.
-const DEFAULT_BREAKER = { us: 20, eu: 16 };
+export const DEFAULT_BREAKER = { us: 20, eu: 16 };
 
 // The eleven presets (owner, 2026-10-16). Named plainly - what the face
 // is, never who builds it. Rows reference each other by id for pairing.
@@ -849,7 +849,7 @@ class _DistroSystems {
                     if (!rec || !Array.isArray(rec.positions)) continue;
                     const i = rec.positions.indexOf(hit.tail);
                     if (i < 0) continue;
-                    out.push({ number: hit.number, tail: hit.tail,
+                    out.push({ number: hit.number, tail: hit.tail, layerId: ml.id,
                                label: this.getPowerCircuitLabel(ml, rec.circuits[i]) });
                 }
             }
@@ -2244,13 +2244,13 @@ class _DistroSystems {
         type.type = 'text';
         type.className = 'hw-pop-type';
         type.value = d.typeName || '';
-        type.placeholder = 'Distro';
+        type.placeholder = this.pullDistroType(d, true);
         type.maxLength = 60;
         type.style.flex = '1 1 0';
         type.style.minWidth = '0';
         type.dataset.lrdField = `distro-type-${d.id}`;
         type.title = 'What this distro is, the way the pull sheet lists it, '
-            + 'like "200A 24 circuits". Blank prints "Distro". Starting from a '
+            + `like "200A 24 circuits". Blank prints "${type.placeholder}", its rating. Starting from a `
             + 'preset fills it with the preset\'s name.';
         type.addEventListener('change', () => patch({ typeName: type.value }));
         r0.appendChild(type);
