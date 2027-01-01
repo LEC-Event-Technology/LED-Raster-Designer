@@ -3,6 +3,7 @@ Canvas (multi-canvas) routes. Thin controllers over the project model in app;
 canvas helpers stay in app and are imported here.
 """
 import json
+import re
 
 from flask import Blueprint, request, jsonify, make_response, render_template
 
@@ -12,6 +13,31 @@ import port_assignment
 from app import _find_canvas, _mirror_active_canvas_to_root, canvas_size_text, _next_canvas_color, _next_canvas_id, _next_canvas_workspace_position, _next_duplicate_canvas_name, log_event, socketio
 
 canvas_bp = Blueprint('canvas', __name__)
+
+MAX_RASTER_DIM = 30000
+_SAFE_COLOR_RE = re.compile(
+    r'^(#[0-9a-fA-F]{3,8}'
+    r'|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)'
+    r'|hsla?\(\s*\d{1,3}\s*,\s*\d{1,3}%\s*,\s*\d{1,3}%(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\))$'
+)
+
+
+def _clean_canvas_color(value, fallback):
+    if isinstance(value, str):
+        s = value.strip()
+        if _SAFE_COLOR_RE.match(s):
+            return s
+    return fallback
+
+
+def _clamp_raster_dim(value, fallback):
+    try:
+        n = int(value)
+        if n > 0:
+            return min(n, MAX_RASTER_DIM)
+    except (TypeError, ValueError):
+        pass
+    return min(max(1, int(fallback or 1920)), MAX_RASTER_DIM)
 
 @canvas_bp.route('/api/canvas', methods=['POST'])
 def create_canvas():
@@ -40,14 +66,15 @@ def create_canvas():
     rh_default = (active or {}).get('raster_height', 1080)
     sw_default = (active or {}).get('show_raster_width', rw_default)
     sh_default = (active or {}).get('show_raster_height', rh_default)
-    raster_w = _pos_int(data.get('raster_width'), rw_default)
-    raster_h = _pos_int(data.get('raster_height'), rh_default)
-    show_w = _pos_int(data.get('show_raster_width'), sw_default if 'show_raster_width' not in data else raster_w)
-    show_h = _pos_int(data.get('show_raster_height'), sh_default if 'show_raster_height' not in data else raster_h)
+    raster_w = _clamp_raster_dim(data.get('raster_width'), rw_default)
+    raster_h = _clamp_raster_dim(data.get('raster_height'), rh_default)
+    show_w = _clamp_raster_dim(data.get('show_raster_width'), sw_default if 'show_raster_width' not in data else raster_w)
+    show_h = _clamp_raster_dim(data.get('show_raster_height'), sh_default if 'show_raster_height' not in data else raster_h)
+    default_color = _next_canvas_color()
     canvas = {
         'id': new_id,
         'name': data.get('name') or default_name,
-        'color': data.get('color') or _next_canvas_color(),
+        'color': _clean_canvas_color(data.get('color'), default_color),
         'workspace_x': ws_x,
         'workspace_y': ws_y,
         'raster_width': raster_w,
@@ -88,6 +115,10 @@ def update_canvas(canvas_id):
     before = log_diff.snapshot(canvas, [k for k in data if k in allowed])
     for key, val in data.items():
         if key in allowed:
+            if key == 'color':
+                val = _clean_canvas_color(val, canvas.get('color') or '#4A90E2')
+            elif key in ('raster_width', 'raster_height', 'show_raster_width', 'show_raster_height'):
+                val = _clamp_raster_dim(val, canvas.get(key) or 1920)
             canvas[key] = val
     app.current_project['is_pristine'] = False
     # Slice 6: keep the project-root raster mirror in sync so any

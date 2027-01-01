@@ -8,6 +8,7 @@
 //   http://files.lrd/<key>   files in R2 (src/show_jobs.py GatewayBlobs)
 
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
+import { signedFileUrl } from "./files";
 
 export interface Env {
 	LRD_SERVER: DurableObjectNamespace<LrdServer>;
@@ -33,13 +34,52 @@ const INACTIVITY_TIMEOUT_MS = 10 * 60 * 1000;
 // Header the Worker uses to say which container port a request is for.
 export const PORT_HEADER = "x-lrd-port";
 
+const STORE_TABLES = new Set(["shows", "show_versions", "jobs", "outputs"]);
+
+// Only parameterized queries against the four show tables may pass through
+// StoreGateway; OAuth tables, SQLite metadata, DDL, and deletes are refused.
+export function storeSqlAllowed(sql: unknown): sql is string {
+	if (typeof sql !== "string") return false;
+	const s = sql.trim();
+	if (!s || s.length > 4096 || s.includes(";") || s.includes("--") || s.includes("/*") || s.includes("*/") || s.includes("\0")) {
+		return false;
+	}
+	if (/\b(oauth_|sqlite_|pragma|drop|delete|alter|create|replace|attach|detach|vacuum|reindex)\b/i.test(s)) {
+		return false;
+	}
+	for (const m of s.matchAll(/\b(?:FROM|JOIN)\s+([A-Za-z_][A-Za-z0-9_]*)/gi)) {
+		if (!STORE_TABLES.has(m[1]!.toLowerCase())) return false;
+	}
+	if (/^SELECT\b/i.test(s)) {
+		return /\bFROM\s+(shows|show_versions|jobs|outputs)\b/i.test(s);
+	}
+	if (/^INSERT\s+INTO\s+([A-Za-z_][A-Za-z0-9_]*)\b/i.test(s)) {
+		const target = /^INSERT\s+INTO\s+([A-Za-z_][A-Za-z0-9_]*)\b/i.exec(s)?.[1]?.toLowerCase() || "";
+		return STORE_TABLES.has(target);
+	}
+	if (/^UPDATE\s+(shows|jobs)\s+SET\b[\s\S]+\bWHERE\s+id\s*=\s*\?$/i.test(s)) {
+		return true;
+	}
+	return false;
+}
+
 export class StoreGateway extends WorkerEntrypoint<Env> {
 	async fetch(request: Request): Promise<Response> {
 		const url = new URL(request.url);
+		if (request.method === "POST" && url.pathname === "/sign-file") {
+			const { output_id } = (await request.json()) as { output_id?: unknown };
+			if (typeof output_id !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(output_id)) {
+				return Response.json({ error: "bad output_id" }, { status: 400 });
+			}
+			const row = await this.env.DB.prepare("SELECT id FROM outputs WHERE id = ?").bind(output_id).first<{ id: string }>();
+			if (!row) return Response.json({ error: "not found" }, { status: 404 });
+			const signed = await signedFileUrl(this.env.MCP_ORIGIN, output_id, this.env.FILE_KEY);
+			return Response.json({ url: signed });
+		}
 		if (request.method !== "POST" || url.pathname !== "/query") return new Response("Not found", { status: 404 });
 		const { sql, params } = (await request.json()) as { sql: string; params?: unknown[] };
-		// The show tables only: sign-in records are the Worker's.
-		if (typeof sql !== "string" || /oauth_/i.test(sql)) return Response.json({ error: "refused" }, { status: 403 });
+		// The show tables only: sign-in records and destructive DDL/deletes are refused.
+		if (!storeSqlAllowed(sql)) return Response.json({ error: "refused" }, { status: 403 });
 		try {
 			const result = await this.env.DB.prepare(sql)
 				.bind(...(params ?? []))
@@ -114,7 +154,7 @@ export class LrdServer extends DurableObject<Env> {
 				env: {
 					LRD_STORE: "d1:http://store.lrd",
 					LRD_OUTPUTS: "r2:http://files.lrd",
-					LRD_FILE_KEY: this.env.FILE_KEY,
+					LRD_FILE_SIGNER: "http://store.lrd/sign-file",
 					LRD_PUBLIC_URL: this.env.MCP_ORIGIN,
 					LRD_PUBLIC_HOSTS: new URL(this.env.EDITOR_ORIGIN).hostname,
 				},

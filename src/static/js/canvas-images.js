@@ -4,8 +4,12 @@
 // name, so a name defined in two canvas-*.js files is a silent overwrite -
 // tests/test_js_modules.py fails on that.
 Object.assign(CanvasRenderer.prototype, {
+    _isSafeImageDataUrl(url) {
+        return typeof url === 'string' && /^data:image\/(?:png|jpe?g|webp|gif|bmp|avif|svg\+xml);base64,/i.test(url);
+    },
+
     renderImageLayer(layer) {
-        if (!layer || !layer.imageData) return;
+        if (!layer || !this._isSafeImageDataUrl(layer.imageData)) return;
         if (!layer._imageObj || layer._imageObj.src !== layer.imageData) {
             const img = new Image();
             img.onload = () => {

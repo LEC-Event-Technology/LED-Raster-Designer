@@ -550,6 +550,7 @@ def save_project():
     if not keep_pristine:
         app.current_project['is_pristine'] = False
     _stamp_app_version(app.current_project)
+    app.normalize_project_media_and_canvases(app.current_project)
     app._mirror_active_canvas_to_root(app.current_project)
     # v0.11.0: the same repair PUT has always run. This route is not just
     # "save as" - every sidebar reorder comes through it with the whole layers
@@ -730,6 +731,7 @@ def restore_project():
     # switch the source-of-truth to per-canvas fields.
     migrated, did_migrate = app._migrate_to_v0_8(app.current_project)
     app.current_project = migrated
+    app.normalize_project_media_and_canvases(app.current_project)
     if did_migrate:
         log_event('project_migrated', {
             'from_version': '<0.8',

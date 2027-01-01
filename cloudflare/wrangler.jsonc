@@ -7,7 +7,7 @@
 	"name": "led-raster-designer",
 	"main": "src/index.ts",
 	"compatibility_date": "2026-12-17",
-	"observability": { "enabled": true },
+	"observability": { "enabled": true, "traces": { "enabled": true } },
 	"workers_dev": false,
 	"routes": [
 		{ "pattern": "lrd-mcp.example.com", "custom_domain": true },

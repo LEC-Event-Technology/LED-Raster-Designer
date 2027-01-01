@@ -11,6 +11,7 @@
 // Worker always removes any copy a client sent and sets its own.
 
 import { accessEmail } from "./access";
+import { BodyTooLargeError, MAX_FORM_BYTES, readBodyText, safeAttachmentFilename, verifyFileLink } from "./files";
 import {
 	OAuthError,
 	authServerMetadata,
@@ -100,7 +101,16 @@ async function mcpHost(request: Request, url: URL, env: Env): Promise<Response> 
 	}
 	if (path === "/.well-known/oauth-authorization-server") return json(authServerMetadata(cfg));
 	if (path === "/token" && request.method === "POST") {
-		const form = new URLSearchParams(await request.text());
+		let rawBody: string;
+		try {
+			rawBody = await readBodyText(request, MAX_FORM_BYTES);
+		} catch (e) {
+			if (e instanceof BodyTooLargeError) {
+				return json({ error: "invalid_request", error_description: "Request body is too large." }, 413);
+			}
+			throw e;
+		}
+		const form = new URLSearchParams(rawBody);
 		try {
 			return json(await token(form, cfg, new D1OAuthStore(env.DB), fetcher));
 		} catch (e) {
@@ -120,10 +130,38 @@ async function mcpHost(request: Request, url: URL, env: Env): Promise<Response> 
 		return toServer(request, env, email, MCP_PORT);
 	}
 	if (path.startsWith("/files/") && request.method === "GET") {
-		// The link's signature is the permission; the container checks it.
-		return toServer(request, env, null);
+		return serveSignedFile(path.slice("/files/".length), url.searchParams, env);
 	}
 	return new Response("Not found", { status: 404 });
+}
+
+async function serveSignedFile(rawId: string, params: URLSearchParams, env: Env): Promise<Response> {
+	let outputId: string;
+	try {
+		outputId = decodeURIComponent(rawId);
+	} catch {
+		return json({ ok: false, error: "This link is not valid or has expired." }, 403);
+	}
+	if (!outputId || outputId.includes("/") || !(await verifyFileLink(outputId, params.get("exp"), params.get("sig"), env.FILE_KEY))) {
+		return json({ ok: false, error: "This link is not valid or has expired." }, 403);
+	}
+	const row = await env.DB.prepare("SELECT filename, mime, blob_key FROM outputs WHERE id = ?")
+		.bind(outputId)
+		.first<{ filename: string; mime: string; blob_key: string }>();
+	const obj = row ? await env.FILES.get(row.blob_key) : null;
+	if (!row || !obj) {
+		return json({ ok: false, error: "No such file." }, 404);
+	}
+	return new Response(obj.body, {
+		status: 200,
+		headers: {
+			"Content-Type": row.mime || obj.httpMetadata?.contentType || "application/octet-stream",
+			"Content-Disposition": `attachment; filename="${safeAttachmentFilename(row.filename)}"`,
+			"X-Content-Type-Options": "nosniff",
+			"Cache-Control": "private, no-store",
+			"Referrer-Policy": "no-referrer",
+		},
+	});
 }
 
 async function authorize(request: Request, url: URL, env: Env, cfg: OAuthConfig): Promise<Response> {
@@ -132,7 +170,19 @@ async function authorize(request: Request, url: URL, env: Env, cfg: OAuthConfig)
 		return page("Sign in with your LEC account", "<p>This sign-in is for LEC Google accounts. Open it again from Claude and sign in with your LEC email.</p>", 403);
 	}
 	if (request.method === "POST") {
-		const form = await request.formData();
+		const site = (request.headers.get("Sec-Fetch-Site") || "").toLowerCase();
+		const origin = request.headers.get("Origin");
+		if (site === "cross-site" || (origin !== null && origin !== env.MCP_ORIGIN)) {
+			return page("Sign-in request refused", "<p>Cross-origin consent submissions are not allowed. Start again from Claude.</p>", 403);
+		}
+		let rawBody: string;
+		try {
+			rawBody = await readBodyText(request, MAX_FORM_BYTES);
+		} catch (e) {
+			if (e instanceof BodyTooLargeError) return page("Sign-in request refused", "<p>Request body is too large.</p>", 413);
+			throw e;
+		}
+		const form = new URLSearchParams(rawBody);
 		const req = await openRequest(String(form.get("request") || ""), email, cfg);
 		if (form.get("decision") !== "allow") return Response.redirect(errorRedirect(req, "access_denied", "The user said no.", cfg), 302);
 		return Response.redirect(await issueCode(req, email, cfg, new D1OAuthStore(env.DB)), 302);
@@ -191,9 +241,9 @@ button.secondary{background:#fff;color:#111}</style></head>
 // ── lrd.example.com ─────────────────────────────────────────────────────────
 
 async function editorHost(request: Request, env: Env): Promise<Response> {
+	const cfg = config(env);
 	const email = await accessEmail(request, env.ACCESS_TEAM_DOMAIN, env.ACCESS_AUD_EDITOR, fetcher);
-	const domains = (env.ALLOWED_EMAIL_DOMAINS || "").split(",").map((d) => d.trim().toLowerCase());
-	if (!email || !domains.includes(email.split("@").pop() || "")) {
+	if (!email || !emailAllowed(email, cfg)) {
 		return page("Sign in with your LEC account", "<p>LED Raster Designer is for LEC Google accounts.</p>", 403);
 	}
 	return toServer(request, env, email);

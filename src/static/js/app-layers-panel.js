@@ -103,8 +103,14 @@ class _LayersPanel {
             // button. It opens the preset picker in replace mode over THIS
             // row's screen (app-presets.js openChangeCabinet); the
             // right-click menu is the way to change several at once.
+            const safeId = Number(layer.id);
+            const safeInfo = String(infoText)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
             const cabinetBtn = (isImage || isText) ? '' : `
-                        <button class="layer-btn layer-cabinet-btn" data-layer-id="${layer.id}" title="Change cabinet…"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" style="display:block;"><rect x="1.5" y="1.5" width="11" height="11" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7 1.5v11M1.5 7h11" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button>`;
+                        <button class="layer-btn layer-cabinet-btn" data-layer-id="${safeId}" title="Change cabinet…"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" style="display:block;"><rect x="1.5" y="1.5" width="11" height="11" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7 1.5v11M1.5 7h11" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button>`;
             // v0.8 Slice 2.5: per-layer ▲▼ arrows replace the global Up/Down
             // buttons. Disabled state (top/bottom of the layer's canvas group)
             // is computed in updateLayerOrderControls() after the regroup pass
@@ -112,22 +118,22 @@ class _LayersPanel {
             layerDiv.innerHTML = `
                 <div class="layer-header">
                     <div style="display:flex; align-items:center; gap:4px; flex:1; min-width:0;">
-                        <input type="text" class="layer-name-input" data-layer-id="${layer.id}" value="${this._escapeAttr(layer.name)}" style="background: transparent; border: 1px solid transparent; color: #e0e0e0; padding: 2px 4px; border-radius: 3px; font-size: 13px; font-weight: 600; flex:1; min-width:0;">
+                        <input type="text" class="layer-name-input" data-layer-id="${safeId}" value="${this._escapeAttr(layer.name)}" style="background: transparent; border: 1px solid transparent; color: #e0e0e0; padding: 2px 4px; border-radius: 3px; font-size: 13px; font-weight: 600; flex:1; min-width:0;">
                         ${lockBadge}
                     </div>
                     <div class="layer-controls">
                         <div class="layer-arrows">
-                            <button class="layer-btn layer-move-up" data-layer-id="${layer.id}" title="Move up within canvas">▲</button>
-                            <button class="layer-btn layer-move-down" data-layer-id="${layer.id}" title="Move down within canvas">▼</button>
+                            <button class="layer-btn layer-move-up" data-layer-id="${safeId}" title="Move up within canvas">▲</button>
+                            <button class="layer-btn layer-move-down" data-layer-id="${safeId}" title="Move down within canvas">▼</button>
                         </div>
 ${cabinetBtn}
-                        <button class="layer-btn layer-visibility-btn ${layer.visible === false ? 'is-hidden' : ''}" onclick="app.toggleLayerVisibility(${layer.id})" title="${layer.visible === false ? 'Hidden, click to show' : 'Visible, click to hide'}">
+                        <button class="layer-btn layer-visibility-btn ${layer.visible === false ? 'is-hidden' : ''}" onclick="app.toggleLayerVisibility(${safeId})" title="${layer.visible === false ? 'Hidden, click to show' : 'Visible, click to hide'}">
                             ${layer.visible === false ? '🚫' : '👁'}
                         </button>
                     </div>
                 </div>
                 <div class="layer-info">
-                    ${layer.visible === false ? '<span class="layer-hidden-badge">HIDDEN</span> ' : ''}${infoText}
+                    ${layer.visible === false ? '<span class="layer-hidden-badge">HIDDEN</span> ' : ''}${safeInfo}
                 </div>
             `;
             

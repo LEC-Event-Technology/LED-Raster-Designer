@@ -83,20 +83,36 @@ def get_preset(name):
     return jsonify({'name': safe_name, 'data': data})
 
 
+MAX_PRESET_BYTES = 64 * 1024
+MAX_PRESETS = 250
+
+
 @presets_bp.route('/api/presets/<name>', methods=['PUT'])
 def save_preset(name):
     safe_name, err = _sanitize_preset_name(name)
     if err:
         return jsonify({'error': err}), 400
+    if request.content_length and request.content_length > MAX_PRESET_BYTES:
+        return jsonify({'error': 'Preset payload too large'}), 413
     payload = request.json or {}
     data = payload.get('data')
     if not isinstance(data, dict):
         return jsonify({'error': 'Preset data must be an object'}), 400
+    serialized = json.dumps(data, indent=2)
+    if len(serialized.encode('utf-8')) > MAX_PRESET_BYTES:
+        return jsonify({'error': 'Preset payload too large'}), 413
     path = _preset_path(safe_name)
     existed = os.path.isfile(path)
+    if not existed:
+        try:
+            existing_count = sum(1 for f in os.listdir(PRESETS_DIR_PATH) if f.endswith('.json'))
+        except FileNotFoundError:
+            existing_count = 0
+        if existing_count >= MAX_PRESETS:
+            return jsonify({'error': f'Maximum preset count ({MAX_PRESETS}) reached'}), 400
     try:
         with open(path, 'w', encoding='utf-8') as f:
-            json.dump(data, f, indent=2)
+            f.write(serialized)
     except OSError as e:
         return jsonify({'error': f'Failed to write preset: {e}'}), 500
     log_event('save_preset', {'name': safe_name, 'overwrote': existed, 'keys': list(data.keys())})

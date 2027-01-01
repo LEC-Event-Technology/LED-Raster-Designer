@@ -6,12 +6,15 @@ export class D1OAuthStore implements OAuthStore {
 	constructor(private db: D1Database) {}
 
 	async putCode(hash: string, r: CodeRecord) {
-		await this.db
-			.prepare(
-				"INSERT INTO oauth_codes (code_hash, client_id, redirect_uri, code_challenge, email, resource, scope, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-			)
-			.bind(hash, r.client_id, r.redirect_uri, r.code_challenge, r.email, r.resource, r.scope, r.expires_at)
-			.run();
+		const t = Math.floor(Date.now() / 1000);
+		await this.db.batch([
+			this.db.prepare("DELETE FROM oauth_codes WHERE expires_at < ?").bind(t),
+			this.db
+				.prepare(
+					"INSERT INTO oauth_codes (code_hash, client_id, redirect_uri, code_challenge, email, resource, scope, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+				)
+				.bind(hash, r.client_id, r.redirect_uri, r.code_challenge, r.email, r.resource, r.scope, r.expires_at),
+		]);
 	}
 
 	async takeCode(hash: string) {
@@ -19,10 +22,13 @@ export class D1OAuthStore implements OAuthStore {
 	}
 
 	async putRefresh(hash: string, r: GrantRecord) {
-		await this.db
-			.prepare("INSERT INTO oauth_refresh (token_hash, client_id, email, resource, scope, expires_at) VALUES (?, ?, ?, ?, ?, ?)")
-			.bind(hash, r.client_id, r.email, r.resource, r.scope, r.expires_at)
-			.run();
+		const t = Math.floor(Date.now() / 1000);
+		await this.db.batch([
+			this.db.prepare("DELETE FROM oauth_refresh WHERE expires_at < ?").bind(t),
+			this.db
+				.prepare("INSERT INTO oauth_refresh (token_hash, client_id, email, resource, scope, expires_at) VALUES (?, ?, ?, ?, ?, ?)")
+				.bind(hash, r.client_id, r.email, r.resource, r.scope, r.expires_at),
+		]);
 	}
 
 	async takeRefresh(hash: string) {

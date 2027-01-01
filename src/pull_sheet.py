@@ -204,6 +204,18 @@ def _gear_column(ws, col, last_row):
     return values, free
 
 
+def _set_text_cell(cell, value):
+    """Write user-supplied text as a literal string cell, never an Excel formula."""
+    if value is None or value == '':
+        cell.value = None
+        return
+    text = str(value)
+    cell.value = text
+    cell.data_type = 's'
+    if text[0] in ('=', '+', '-', '@', '\t', '\r'):
+        cell.quotePrefix = True
+
+
 def _add_gear(ws, col, last_row, wanted, warnings, what):
     """Append every `wanted` entry the column lacks, styled like the row
     above it, so the dropdowns accept what the sheet lists."""
@@ -216,8 +228,8 @@ def _add_gear(ws, col, last_row, wanted, warnings, what):
             warnings.append(f'GEAR LIST is full: "{v}" was not added to the {what} dropdown.')
             continue
         cell = ws.cell(free, col)
-        cell.value = v
         _copy_style(ws.cell(free - 1, col), cell)
+        _set_text_cell(cell, v)
         have_set.add(v)
         free += 1
 
@@ -716,16 +728,16 @@ def build_workbook(pull_list, meta=None, template_path=TEMPLATE_PATH):
 
     # Header cells: show, engineer, rev, date (a real date so the sheet's
     # own formatting applies; the display text is what the client shows).
-    ws['B2'].value = str(meta.get('project_name') or '').strip() or None
-    ws['B3'].value = str(meta.get('engineer') or '').strip() or None
+    _set_text_cell(ws['B2'], str(meta.get('project_name') or '').strip() or None)
+    _set_text_cell(ws['B3'], str(meta.get('engineer') or '').strip() or None)
     rev = meta.get('rev')
-    ws['E3'].value = (str(rev).strip() or None) if rev is not None else None
+    _set_text_cell(ws['E3'], (str(rev).strip() or None) if rev is not None else None)
     date_iso = str(meta.get('date_iso') or '').strip()
     try:
         ws['E2'].value = datetime.date.fromisoformat(date_iso)
         ws['E2'].number_format = 'mmm d, yyyy'
     except ValueError:
-        ws['E2'].value = str(meta.get('date') or '').strip() or None
+        _set_text_cell(ws['E2'], str(meta.get('date') or '').strip() or None)
 
     positions = _positions(pull_list)
     placed = positions[:MAX_POSITIONS]
@@ -776,17 +788,17 @@ def build_workbook(pull_list, meta=None, template_path=TEMPLATE_PATH):
     types, lengths = [], []
     for block, pos in enumerate(placed):
         col0 = BLOCK_COLS[block]
-        ws.cell(TITLE_ROW, col0).value = pos['name']
+        _set_text_cell(ws.cell(TITLE_ROW, col0), pos['name'])
         for i, r in enumerate(pos['rows']):
             if i >= room:
                 overflow_rows.append((pos['name'], r))
                 continue
             row = FIRST_DATA_ROW + i
-            ws.cell(row, col0).value = r['type']
-            ws.cell(row, col0 + 1).value = r['length'] or None
+            _set_text_cell(ws.cell(row, col0), r['type'])
+            _set_text_cell(ws.cell(row, col0 + 1), r['length'] or None)
             ws.cell(row, col0 + 2).value = r['qty']
-            ws.cell(row, col0 + 3).value = r['label'] or None
-            ws.cell(row, col0 + 4).value = r['notes'] or None
+            _set_text_cell(ws.cell(row, col0 + 3), r['label'] or None)
+            _set_text_cell(ws.cell(row, col0 + 4), r['notes'] or None)
             types.append(r['type'])
             if r['length']:
                 lengths.append(r['length'])
@@ -824,9 +836,13 @@ def build_workbook(pull_list, meta=None, template_path=TEMPLATE_PATH):
     if overflow_rows:
         ov = wb.create_sheet(OVERFLOW)
         ov.append(['Position'] + HEADERS)
-        for name, r in overflow_rows:
-            ov.append([name, r['type'], r['length'] or None, r['qty'], r['label'] or None,
-                       r['notes'] or None])
+        for idx, (name, r) in enumerate(overflow_rows, start=2):
+            _set_text_cell(ov.cell(idx, 1), name)
+            _set_text_cell(ov.cell(idx, 2), r['type'])
+            _set_text_cell(ov.cell(idx, 3), r['length'] or None)
+            ov.cell(idx, 4).value = r['qty']
+            _set_text_cell(ov.cell(idx, 5), r['label'] or None)
+            _set_text_cell(ov.cell(idx, 6), r['notes'] or None)
         ov.freeze_panes = 'A2'
         for col, width in zip('ABCDEF', (22, 26, 8, 6, 20, 20)):
             ov.column_dimensions[col].width = width

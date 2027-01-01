@@ -1,4 +1,61 @@
 // Shared top-level helpers (extracted from the old monolithic app.js).
+// Recursive-descent arithmetic parser (+, -, *, /, unary +/-, parentheses)
+// so math fields never compile dynamic code strings.
+function _parseArithmeticExpression(expr) {
+    let pos = 0;
+    const s = String(expr || '');
+    function skipWs() {
+        while (pos < s.length && /\s/.test(s[pos])) pos++;
+    }
+    function parseExpr() {
+        let val = parseTerm();
+        while (true) {
+            skipWs();
+            if (s[pos] === '+') { pos++; val += parseTerm(); }
+            else if (s[pos] === '-') { pos++; val -= parseTerm(); }
+            else break;
+        }
+        return val;
+    }
+    function parseTerm() {
+        let val = parseFactor();
+        while (true) {
+            skipWs();
+            if (s[pos] === '*') { pos++; val *= parseFactor(); }
+            else if (s[pos] === '/') { pos++; val /= parseFactor(); }
+            else break;
+        }
+        return val;
+    }
+    function parseFactor() {
+        skipWs();
+        if (s[pos] === '+') { pos++; return parseFactor(); }
+        if (s[pos] === '-') { pos++; return -parseFactor(); }
+        if (s[pos] === '(') {
+            pos++;
+            const val = parseExpr();
+            skipWs();
+            if (s[pos] !== ')') throw new Error('Expected )');
+            pos++;
+            return val;
+        }
+        const start = pos;
+        let dots = 0;
+        while (pos < s.length && ((s[pos] >= '0' && s[pos] <= '9') || s[pos] === '.')) {
+            if (s[pos] === '.') dots++;
+            pos++;
+        }
+        if (pos === start || dots > 1 || (pos - start === 1 && s[start] === '.')) {
+            throw new Error('Expected number');
+        }
+        return parseFloat(s.slice(start, pos));
+    }
+    const out = parseExpr();
+    skipWs();
+    if (pos !== s.length) throw new Error('Unexpected trailing token');
+    return out;
+}
+
 // Utility function to evaluate math expressions in input fields
 function evaluateMathExpression(value) {
     if (typeof value === 'number') {
@@ -21,19 +78,12 @@ function evaluateMathExpression(value) {
     const sanitized = str.replace(/[^0-9\+\-\*\/\(\)\.\s]/g, '');
     
     try {
-        // Use Function constructor for safe evaluation (safer than eval)
-        // This creates a function that returns the result of the expression
-        const result = new Function('return ' + sanitized)();
-        
-        // Check if result is a valid number
+        const result = _parseArithmeticExpression(sanitized);
         if (typeof result === 'number' && !isNaN(result) && isFinite(result)) {
             return result;
         }
-        
-        // If invalid, return 0
         return 0;
     } catch (e) {
-        // If evaluation fails, try to parse as a simple number
         const fallback = parseFloat(str);
         return isNaN(fallback) ? 0 : fallback;
     }
@@ -871,7 +921,7 @@ function escapeLayerOpen(event) {
     return _escapeRead(event).open;
 }
 
-export { evaluateMathExpression, isMacOS, sendClientLog, sendClientLogOnChange, setClientLogPage, clientLogLastAction, registerGlobalClientLogging, setupColorPickerWithHex, normalizeHex, refreshAllColorSwatches, isTypingTarget, installEnterEndsEdit, installNameDragSelects, installFieldGuard, commitEditOnPress, isSingleLineField,
+export { _parseArithmeticExpression, evaluateMathExpression, isMacOS, sendClientLog, sendClientLogOnChange, setClientLogPage, clientLogLastAction, registerGlobalClientLogging, setupColorPickerWithHex, normalizeHex, refreshAllColorSwatches, isTypingTarget, installEnterEndsEdit, installNameDragSelects, installFieldGuard, commitEditOnPress, isSingleLineField,
     FLOW_SNAKE_PATTERNS, FLOW_Z_PATTERNS, FLOW_AUTO_PATTERNS, isZFlowPattern, isVerticalFlowPattern, holdDragOff, nameFieldEnter, escapeCovered, escapeLayerOpen };
 
 // Classic (non-module) scripts call these by name at runtime

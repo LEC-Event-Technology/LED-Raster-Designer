@@ -303,9 +303,12 @@ class _MenuBar {
         document.querySelectorAll('.canvas-add-popup, .canvas-menu-popup, .canvas-color-popup').forEach(el => el.remove());
         const menu = document.createElement('div');
         menu.className = 'canvas-menu-popup canvas-add-popup';
-        menu.innerHTML = targets
-            .map(c => `<button data-canvas-id="${c.id}">${c.name}</button>`)
-            .join('');
+        for (const c of targets) {
+            const btn = document.createElement('button');
+            btn.dataset.canvasId = String(c.id ?? '');
+            btn.textContent = String(c.name ?? '');
+            menu.appendChild(btn);
+        }
         document.body.appendChild(menu);
 
         const cm = document.getElementById('context-menu');

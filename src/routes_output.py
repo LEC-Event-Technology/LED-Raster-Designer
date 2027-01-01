@@ -93,6 +93,10 @@ def _drop_feed(output_id):
 
 @output_bp.before_request
 def _local_only():
+    import show_sessions
+    if show_sessions.multi_show():
+        log_event('output_native_rejected_hosted', {'path': request.path})
+        return jsonify({'ok': False, 'error': 'Outputs open on the host machine only.'}), 403
     addr = request.remote_addr or ''
     if not _is_same_machine(addr):
         log_event('output_native_rejected_remote', {'remote_addr': addr, 'path': request.path})

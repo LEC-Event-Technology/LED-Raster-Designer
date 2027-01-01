@@ -95,6 +95,10 @@ def panel_catalog_refresh():
     """Fetch the canonical panel_catalog.json from GitHub raw and return it
     along with a SHA the client uses to detect changes. Cached in-process for
     a few minutes."""
+    import show_sessions
+    if show_sessions.multi_show():
+        # Hosted containers run without outbound internet; serve bundled catalog metadata only.
+        return jsonify({'error': 'Catalog refresh is disabled on the hosted server.'}), 403
     now = time.time()
     cached = _panel_catalog_cache
     if cached['payload'] and (now - cached['fetched_at']) < _PANEL_CATALOG_CACHE_TTL:

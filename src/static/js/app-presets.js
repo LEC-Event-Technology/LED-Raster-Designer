@@ -2081,7 +2081,7 @@ class _Presets {
         .then(layer => {
             sendClientLog('add_image_layer', { id: layer.id, name: layer.name });
             this.initializeLayerDefaults(layer);
-            if (layer.imageData) {
+            if (typeof layer.imageData === 'string' && /^data:image\/(?:png|jpe?g|webp|gif|bmp|avif|svg\+xml);base64,/i.test(layer.imageData)) {
                 const img = new Image();
                 img.onload = () => {
                     if (layer._imageObj !== img) return;

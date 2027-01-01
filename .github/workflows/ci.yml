@@ -43,6 +43,25 @@ jobs:
           fi
           echo "OK: panel_catalog.json is main's"
 
+  cloudflare-test:
+    name: Cloudflare Worker
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cloudflare
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+
+      - name: Install and test Worker
+        run: |
+          npm ci
+          npx tsc --noEmit
+          npx vitest run
+
   version-check:
     name: Version Consistency
     runs-on: ubuntu-latest

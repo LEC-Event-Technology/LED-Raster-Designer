@@ -8,6 +8,7 @@ import re
 import uuid
 import time
 import os
+import secrets
 import sys
 import datetime
 import platform
@@ -19,13 +20,53 @@ import port_assignment
 import show_sessions
 import types
 
-# v0.8.7: Pillow's default decompression-bomb guard refuses images larger
-# than ~89 megapixels. Our PSD scale feature legitimately produces images
-# up to PSD's 30000×30000 limit (~900 megapixels), and the input is our
-# own renderer (no untrusted file path). Disable the guard so high-scale
-# PSD exports don't fail with "Image size exceeds limit ... could be
-# decompression bomb DOS attack".
-Image.MAX_IMAGE_PIXELS = None
+# Cap Pillow at PSD's 30000×30000 ceiling (900 megapixels) rather than None
+# so high-scale exports still succeed while multi-gigapixel decompression
+# bombs are refused before allocating multi-GB buffers.
+Image.MAX_IMAGE_PIXELS = 900_000_000
+MAX_CABINET_AXIS = 1000
+MAX_CABINETS_PER_LAYER = 100_000
+MAX_RASTER_DIM = 30_000
+_SAFE_IMAGE_DATA_RE = re.compile(
+    r'^data:image/(?:png|jpe?g|webp|gif|bmp|avif|svg\+xml);base64,[A-Za-z0-9+/=\s]*$',
+    re.IGNORECASE,
+)
+_SAFE_CANVAS_COLOR_RE = re.compile(
+    r'^(#[0-9a-fA-F]{3,8}'
+    r'|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)'
+    r'|hsla?\(\s*\d{1,3}\s*,\s*\d{1,3}%\s*,\s*\d{1,3}%(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\))$'
+)
+
+
+def is_valid_image_data_url(value):
+    return isinstance(value, str) and bool(_SAFE_IMAGE_DATA_RE.match(value))
+
+
+def normalize_project_media_and_canvases(project):
+    if not isinstance(project, dict):
+        return
+    for layer in project.get('layers') or []:
+        if isinstance(layer, dict) and layer.get('imageData'):
+            if not is_valid_image_data_url(layer['imageData']):
+                layer['imageData'] = ''
+    for c in project.get('canvases') or []:
+        if not isinstance(c, dict):
+            continue
+        raw_color = c.get('color')
+        if not isinstance(raw_color, str) or not _SAFE_CANVAS_COLOR_RE.match(raw_color.strip()):
+            c['color'] = '#4A90E2'
+        for k in ('raster_width', 'raster_height', 'show_raster_width', 'show_raster_height'):
+            if c.get(k) is not None:
+                try:
+                    c[k] = min(max(1, int(c[k])), MAX_RASTER_DIM)
+                except (TypeError, ValueError):
+                    c[k] = 1920 if 'width' in k else 1080
+    for k in ('raster_width', 'raster_height', 'show_raster_width', 'show_raster_height'):
+        if project.get(k) is not None:
+            try:
+                project[k] = min(max(1, int(project[k])), MAX_RASTER_DIM)
+            except (TypeError, ValueError):
+                project[k] = 1920 if 'width' in k else 1080
 
 
 # Support PyInstaller --onedir bundle: resolve templates/static from _MEIPASS
@@ -37,7 +78,8 @@ else:
 app = Flask(__name__,
             template_folder=os.path.join(BASE_DIR, 'templates'),
             static_folder=os.path.join(BASE_DIR, 'static'))
-app.config['SECRET_KEY'] = 'led-raster-designer-secret'
+app.config['SECRET_KEY'] = os.environ.get('LRD_SECRET_KEY') or secrets.token_hex(32)
+app.config['MAX_CONTENT_LENGTH'] = int(os.environ.get('LRD_MAX_CONTENT_LENGTH') or (128 * 1024 * 1024))
 
 
 def _socket_origin_allowed(origin, environ):
@@ -74,7 +116,7 @@ def _emit_snapshot(event, *args, **kwargs):
         try:
             kwargs['to'] = show_sessions.room(show_sessions.current_id())
         except show_sessions.NoShowSelected:
-            pass
+            return None
     if args:
         try:
             args = (json.loads(json.dumps(args[0])),) + args[1:]
@@ -96,6 +138,9 @@ def _user_data_paths():
     containing folder and broke writing from /Applications). Running from
     source keeps logs/presets next to the script for easy dev access.
     """
+    data_dir = os.environ.get('LRD_DATA_DIR', '').strip()
+    if data_dir:
+        return os.path.join(data_dir, 'logs'), os.path.join(data_dir, 'presets')
     frozen = getattr(sys, 'frozen', False)
     home = os.path.expanduser('~')
     if frozen and sys.platform == 'darwin':
@@ -182,6 +227,18 @@ def rotate_logs():
     except Exception:
         pass
 
+def _clamp_grid_dims(layer):
+    rows = max(0, min(int(layer.get('rows', 0) or 0), MAX_CABINET_AXIS))
+    cols = max(0, min(int(layer.get('columns', 0) or 0), MAX_CABINET_AXIS))
+    if rows > 0 and cols > 0 and rows * cols > MAX_CABINETS_PER_LAYER:
+        rows = max(1, MAX_CABINETS_PER_LAYER // cols)
+    if layer.get('rows') is not None and rows != layer.get('rows'):
+        layer['rows'] = rows
+    if layer.get('columns') is not None and cols != layer.get('columns'):
+        layer['columns'] = cols
+    return rows, cols
+
+
 def _migrate_screen_half_flags_to_panel_states(layer, panel_states):
     """Convert legacy screen-level halfFirstColumn/halfLastColumn/halfFirstRow/
     halfLastRow flags into per-panel halfTile values stamped onto panel_states.
@@ -190,8 +247,7 @@ def _migrate_screen_half_flags_to_panel_states(layer, panel_states):
 
     Mutates panel_states in place and returns it.
     """
-    rows = int(layer.get('rows', 0) or 0)
-    cols = int(layer.get('columns', 0) or 0)
+    rows, cols = _clamp_grid_dims(layer)
     if rows <= 0 or cols <= 0:
         return panel_states
     if panel_states is None:
@@ -221,8 +277,7 @@ def _migrate_screen_half_flags_to_panel_states(layer, panel_states):
 
 
 def _build_panels(layer, panel_states=None):
-    rows = int(layer.get('rows', 0) or 0)
-    cols = int(layer.get('columns', 0) or 0)
+    rows, cols = _clamp_grid_dims(layer)
     offset_x = float(layer.get('offset_x', 0) or 0)
     offset_y = float(layer.get('offset_y', 0) or 0)
     cabinet_width = float(layer.get('cabinet_width', 0) or 0)
@@ -635,6 +690,18 @@ def refuse_foreign_pages():
         return None
     log_foreign_page('request_rejected_foreign_page', reason)
     return jsonify({'ok': False, 'error': "Only the app's own pages can use this."}), 403
+
+
+@app.after_request
+def set_security_headers(response):
+    response.headers.setdefault('X-Content-Type-Options', 'nosniff')
+    response.headers.setdefault('X-Frame-Options', 'DENY')
+    response.headers.setdefault('Referrer-Policy', 'same-origin')
+    response.headers.setdefault(
+        'Content-Security-Policy',
+        "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; img-src 'self' data: blob:",
+    )
+    return response
 
 
 @app.errorhandler(Exception)
@@ -2115,6 +2182,7 @@ def create_layer(name, columns, rows, cabinet_width, cabinet_height, offset_x=0,
     return layer
 
 def create_image_layer(name, image_data, image_width, image_height, offset_x=0, offset_y=0):
+    safe_image_data = image_data if is_valid_image_data_url(image_data) else ''
     layer = {
         'id': _layer_ids['n'],
         'type': 'image',
@@ -2122,7 +2190,7 @@ def create_image_layer(name, image_data, image_width, image_height, offset_x=0, 
         'visible': True,
         'offset_x': offset_x,
         'offset_y': offset_y,
-        'imageData': image_data,
+        'imageData': safe_image_data,
         'imageWidth': image_width,
         'imageHeight': image_height,
         'imageScale': 1.0,

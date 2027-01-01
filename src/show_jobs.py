@@ -138,12 +138,13 @@ class JobRunner:
     """The queue and its workers. EXPORTER_FACTORY() makes one exporter
     per worker (a HeadlessExporter, or a stand-in in tests)."""
 
-    def __init__(self, store, blobs, exporter_factory, workers=1):
+    def __init__(self, store, blobs, exporter_factory, workers=1, max_queue=None):
         self.store = store
         self.blobs = blobs
         self.exporter_factory = exporter_factory
         self.workers = max(1, int(workers))
-        self._queue = queue.Queue()
+        q_max = int(max_queue if max_queue is not None else (os.environ.get('LRD_JOB_QUEUE_MAX') or 32))
+        self._queue = queue.Queue(maxsize=max(1, q_max))
         self._threads = []
         self._lock = threading.Lock()
 
@@ -157,8 +158,9 @@ class JobRunner:
                 self._threads.append(t)
 
     def submit(self, show_id, kinds, by=None):
+        job_id = uuid.uuid4().hex
         job = {
-            'id': uuid.uuid4().hex,
+            'id': job_id,
             'show_id': show_id,
             'kinds': json.dumps(list(kinds)),
             'state': 'queued',
@@ -166,7 +168,12 @@ class JobRunner:
             'created_at': time.time(),
         }
         self.store.add_job(job)
-        self._queue.put(job['id'])
+        try:
+            self._queue.put_nowait(job_id)
+        except queue.Full:
+            self.store.update_job(job_id, state='failed', error='Export queue is full',
+                                  finished_at=time.time())
+            raise
         return _job_view(job)
 
     def wait(self, job_id, timeout=None):
@@ -267,7 +274,15 @@ def _file_sig(output_id, exp, key):
 
 def signed_file_url(output_id, seconds=FILE_LINK_SECONDS, now=None):
     """A link to one file that works for SECONDS without signing in, or
-    None when the server has no LRD_FILE_KEY."""
+    None when the server has neither LRD_FILE_SIGNER nor LRD_FILE_KEY."""
+    signer = os.environ.get('LRD_FILE_SIGNER', '').strip()
+    if signer:
+        import urllib.request
+        body = json.dumps({'output_id': output_id}).encode('utf-8')
+        req = urllib.request.Request(signer, data=body, method='POST',
+                                     headers={'Content-Type': 'application/json'})
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return (json.loads(resp.read()) or {}).get('url')
     key = _file_key()
     if key is None:
         return None
@@ -323,7 +338,10 @@ def start_export(show_id):
         return jsonify({'ok': False, 'error': 'Unknown export kind.',
                         'kinds': list(headless_export.KINDS)}), 400
     from routes_shows import request_user
-    job = jr.submit(show_id, list(dict.fromkeys(kinds)), by=request_user())
+    try:
+        job = jr.submit(show_id, list(dict.fromkeys(kinds)), by=request_user())
+    except queue.Full:
+        return jsonify({'ok': False, 'error': 'Too many exports are queued right now. Try again shortly.'}), 429
     return jsonify({'ok': True, 'job': job}), 202
 
 
@@ -386,4 +404,7 @@ def _send_output(output_id):
         return jsonify({'ok': False, 'error': 'No such file.'}), 404
     resp = Response(data, mimetype=o['mime'])
     resp.headers['Content-Disposition'] = f'attachment; filename="{o["filename"]}"'
+    resp.headers['X-Content-Type-Options'] = 'nosniff'
+    resp.headers['Cache-Control'] = 'private, no-store'
+    resp.headers['Referrer-Policy'] = 'no-referrer'
     return resp
