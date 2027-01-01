@@ -14,6 +14,8 @@ import base64
 import io
 import json
 import math
+import os
+import re
 import time
 
 from flask import Blueprint, g, request, jsonify, send_file
@@ -355,11 +357,13 @@ def export_unified():
         else:
             # Multiple PSDs in a ZIP
             zip_bytes = io.BytesIO()
+            used_names = set()
             with zipfile.ZipFile(zip_bytes, 'w', zipfile.ZIP_DEFLATED) as zf:
                 for view in views:
                     psd_bytes = create_psd_for_view(view, project_name, include_borders)
                     view_name = VIEW_NAMES.get(view, view)
-                    zf.writestr(f"{project_name} - {view_name}.psd", psd_bytes.getvalue())
+                    zf.writestr(_safe_zip_entry(f"{project_name} - {view_name}.psd", used_names, '.psd'),
+                                psd_bytes.getvalue())
             
             zip_bytes.seek(0)
             return send_file(
@@ -389,6 +393,7 @@ def export_unified():
         else:
             # Multiple PNGs in a ZIP
             zip_bytes = io.BytesIO()
+            used_names = set()
             with zipfile.ZipFile(zip_bytes, 'w', zipfile.ZIP_DEFLATED) as zf:
                 for view in views:
                     img = render_view_to_image(view, include_borders)
@@ -396,7 +401,8 @@ def export_unified():
                     
                     img_bytes = io.BytesIO()
                     img.save(img_bytes, format='PNG')
-                    zf.writestr(f"{project_name} - {view_name}.png", img_bytes.getvalue())
+                    zf.writestr(_safe_zip_entry(f"{project_name} - {view_name}.png", used_names, '.png'),
+                                img_bytes.getvalue())
             
             zip_bytes.seek(0)
             return send_file(
@@ -618,6 +624,7 @@ def export_layers_as_zip(include_borders, raster_width, raster_height):
     units = _export_units(app.current_project, app.current_project['layers'])
     _note(files=len(units), size=[raster_width, raster_height])
 
+    used_names = {'manifest.json'}
     with zipfile.ZipFile(zip_bytes, 'w', zipfile.ZIP_DEFLATED) as zf:
         # Add each unit as a separate PNG
         for unit_name, members in units:
@@ -630,8 +637,8 @@ def export_layers_as_zip(include_borders, raster_width, raster_height):
 
             layer_name = unit_name if unit_name is not None else f"Layer_{members[0]['id']}"
             # Sanitize filename
-            safe_name = "".join(c for c in layer_name if c.isalnum() or c in (' ', '-', '_')).strip()
-            zf.writestr(f"{safe_name}.png", img_bytes.getvalue())
+            safe_name = "".join(c for c in layer_name if c.isalnum() or c in (' ', '-', '_')).strip() or f"Layer_{members[0]['id']}"
+            zf.writestr(_safe_zip_entry(f"{safe_name}.png", used_names, '.png'), img_bytes.getvalue())
 
         # Add a manifest with unit info
         def manifest_entry(unit_name, members):
@@ -683,13 +690,40 @@ def export_zip():
 # These accept base64 PNG data from client-side canvas capture
 # ============================================================================
 
+MAX_EXPORT_IMAGE_DIM = 30000
+_UNSAFE_ZIP_NAME_RE = re.compile(r'[\\/:*?"<>|\x00-\x1f]+')
+
+
+def _safe_zip_entry(raw_name, used=None, default_ext=''):
+    """Sanitize a ZIP member entry name to a flat basename and deduplicate."""
+    base = os.path.basename(str(raw_name or '').replace('\\', '/'))
+    cleaned = _UNSAFE_ZIP_NAME_RE.sub('_', base).strip(' .')
+    if not cleaned or cleaned in ('.', '..'):
+        cleaned = f'export{default_ext}'
+    if default_ext and not cleaned.lower().endswith(default_ext.lower()):
+        cleaned += default_ext
+    if used is not None:
+        stem, ext = os.path.splitext(cleaned)
+        candidate = cleaned
+        n = 2
+        while candidate.lower() in used:
+            candidate = f'{stem} ({n}){ext}'
+            n += 1
+        used.add(candidate.lower())
+        return candidate
+    return cleaned
+
+
 def decode_base64_image(data_url):
     """Decode a base64 data URL to PIL Image"""
     # Remove the data:image/png;base64, prefix
     if ',' in data_url:
         data_url = data_url.split(',')[1]
     img_data = base64.b64decode(data_url)
-    return Image.open(io.BytesIO(img_data))
+    img = Image.open(io.BytesIO(img_data))
+    if img.width > MAX_EXPORT_IMAGE_DIM or img.height > MAX_EXPORT_IMAGE_DIM:
+        raise ValueError(f'Image dimensions {img.width}x{img.height} exceed maximum {MAX_EXPORT_IMAGE_DIM}px')
+    return img
 
 
 @export_bp.route('/api/export/zip-images', methods=['POST'])
@@ -704,13 +738,14 @@ def export_zip_images():
           image_bytes=sum(_data_url_bytes(i.get('data')) for i in images if isinstance(i, dict)))
 
     zip_bytes = io.BytesIO()
+    used_names = set()
     
     with zipfile.ZipFile(zip_bytes, 'w', zipfile.ZIP_DEFLATED) as zf:
         for img_info in images:
             img = decode_base64_image(img_info['data'])
             img_bytes = io.BytesIO()
             img.save(img_bytes, format='PNG')
-            zf.writestr(img_info['name'], img_bytes.getvalue())
+            zf.writestr(_safe_zip_entry(img_info.get('name'), used_names, '.png'), img_bytes.getvalue())
     
     zip_bytes.seek(0)
     
@@ -1422,6 +1457,7 @@ def export_psd_zip_from_images():
         layers_info = data.get('layers', [])
         
         zip_bytes = io.BytesIO()
+        used_names = set()
         
         with zipfile.ZipFile(zip_bytes, 'w', zipfile.ZIP_DEFLATED) as zf:
             for img_info in images:
@@ -1435,7 +1471,8 @@ def export_psd_zip_from_images():
                         background=img_info.get('background', data.get('background')))
                     flat = decode_base64_image(img_info['data']) if img_info.get('data') else None
                     psd_bytes_inner = _psd_bytes(PsdFile, ColorMode, width, height, layer_records, flat=flat)
-                    zf.writestr(f"{project_name} - {view_name}.psd", psd_bytes_inner.getvalue())
+                    zf.writestr(_safe_zip_entry(f"{project_name} - {view_name}.psd", used_names, '.psd'),
+                                psd_bytes_inner.getvalue())
                     continue
                 full_img = decode_base64_image(img_info['data']).convert('RGBA')
                 
@@ -1495,7 +1532,8 @@ def export_psd_zip_from_images():
                 
                 psd_bytes_inner = io.BytesIO()
                 psd.write(psd_bytes_inner)
-                zf.writestr(f"{project_name} - {view_name}.psd", psd_bytes_inner.getvalue())
+                zf.writestr(_safe_zip_entry(f"{project_name} - {view_name}.psd", used_names, '.psd'),
+                            psd_bytes_inner.getvalue())
 
         _note(files=len(images), size=[width, height], mode=data.get('mode') or 'screens',
               views=[str(i.get('name'))[:60] for i in images[:12] if isinstance(i, dict)])

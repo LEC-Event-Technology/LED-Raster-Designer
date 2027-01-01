@@ -56,7 +56,7 @@
 // setRiggingCornerAt, the same riggingCorners the Header/Footer tab
 // writes, so the two tabs always agree.
 import { LEDRasterApp } from './app-core.js';
-import { sendClientLog, escapeCovered } from './helpers.js';
+import { sendClientLog, escapeCovered, _parseArithmeticExpression } from './helpers.js';
 import {
     DEG, round, wrap180, s3dBuild, s3dCornersOn, s3dCornerSeams, s3dCurveOn, s3dParseLength,
 } from './app-stage3d.js';
@@ -86,7 +86,7 @@ function strictMath(text) {
     const t = String(text == null ? '' : text).trim();
     if (!t || !/\d/.test(t) || !/^[\d\s.+\-*/()]+$/.test(t)) return null;
     try {
-        const v = new Function(`return (${t});`)();
+        const v = _parseArithmeticExpression(t);
         return typeof v === 'number' && Number.isFinite(v) ? v : null;
     } catch (e) {
         return null;

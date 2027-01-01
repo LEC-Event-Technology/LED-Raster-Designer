@@ -298,9 +298,12 @@ def add_layer():
 @layers_bp.route('/api/layer/add-image', methods=['POST'])
 def add_image_layer():
     data = request.json or {}
+    raw_image = data.get('imageData', '')
+    if raw_image and not app.is_valid_image_data_url(raw_image):
+        return jsonify({'error': 'imageData must be a base64 data:image/ URL'}), 400
     layer = create_image_layer(
         name=data.get('name', f'Image{len(app.current_project["layers"]) + 1}'),
-        image_data=data.get('imageData', ''),
+        image_data=raw_image or '',
         image_width=data.get('imageWidth', 0),
         image_height=data.get('imageHeight', 0),
         offset_x=data.get('offset_x', 0),
@@ -803,6 +806,12 @@ def update_layer(layer_id):
                 # reverted on reload and nowhere else.
                 *LABEL_SPOT_FIELDS]:
         if key in data:
+            if key == 'imageData':
+                raw_image = data.get('imageData')
+                if raw_image and not app.is_valid_image_data_url(raw_image):
+                    return jsonify({'error': 'imageData must be a base64 data:image/ URL'}), 400
+                layer[key] = raw_image or ''
+                continue
             layer[key] = data[key]
 
     # The 3D view's placement of this screen (app-stage3d.js): taken off the

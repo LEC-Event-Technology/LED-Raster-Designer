@@ -19,6 +19,9 @@ updater.set_event_logger(log_event)
 def _from_host():
     """Only the machine running the app may download or run its update: a
     tablet on the show network must not close the app on the host."""
+    import show_sessions
+    if show_sessions.multi_show():
+        return False
     from routes_dialog import _is_same_machine
     return _is_same_machine(request.remote_addr or '')
 
@@ -85,6 +88,9 @@ def api_update_download():
 @version_bp.route('/api/update/status', methods=['GET'])
 def api_update_status():
     """Where the download is: the banner polls this."""
+    import show_sessions
+    if show_sessions.multi_show():
+        return _not_host()
     return jsonify(updater.download_status())
 
 

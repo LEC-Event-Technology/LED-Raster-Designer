@@ -27,10 +27,14 @@ ENV LRD_MULTI_SHOW=1 \
     LRD_PORT=8080 \
     LRD_MCP_PORT=8081 \
     LRD_JOB_WORKERS=1 \
+    LRD_DATA_DIR=/var/lib/lrd \
     LRD_CHROMIUM=
 
-# The app writes its logs and presets beside itself.
-RUN useradd --create-home lrd && chown -R lrd /app/src
+# Runtime logs/presets live under /var/lib/lrd; application code stays read-only.
+RUN useradd --create-home lrd \
+ && mkdir -p /var/lib/lrd \
+ && chown -R lrd:lrd /var/lib/lrd \
+ && chmod -R a-w /app/src /app/mcp_server
 USER lrd
 
 EXPOSE 8080 8081

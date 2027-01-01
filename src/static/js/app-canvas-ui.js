@@ -49,12 +49,16 @@ class _CanvasUi {
         wrap.className = 'canvas-group' + (isActive ? ' active' : '');
         if (canvas.visible === false) wrap.classList.add('hidden');
         wrap.dataset.canvasId = canvas.id;
-        wrap.style.setProperty('--canvas-color', canvas.color || '#4A90E2');
+        const rawColor = typeof canvas.color === 'string' ? canvas.color.trim() : '';
+        const safeColor = /^(#[0-9a-fA-F]{3,8}|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)|hsla?\(\s*\d{1,3}\s*,\s*\d{1,3}%\s*,\s*\d{1,3}%(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\))$/.test(rawColor)
+            ? rawColor
+            : '#4A90E2';
+        wrap.style.setProperty('--canvas-color', safeColor);
 
         wrap.innerHTML = `
             <div class="canvas-group-header" draggable="true" title="Click to activate · Drag to reorder">
                 <span class="canvas-drag-handle" title="Drag to reorder">⋮⋮</span>
-                <span class="canvas-color-swatch" style="background:${canvas.color || '#4A90E2'};"></span>
+                <span class="canvas-color-swatch"></span>
                 <input class="canvas-name-input" type="text" value="${this._escapeAttr(canvas.name || 'Canvas')}" readonly>
                 <button class="canvas-vis-btn" title="Toggle canvas visibility">${canvas.visible === false ? '👁‍🗨' : '👁'}</button>
                 <button class="canvas-menu-btn" title="Canvas actions">⋮</button>
@@ -64,6 +68,8 @@ class _CanvasUi {
                 <button class="btn btn-secondary canvas-add-btn" title="Add a screen, image or text label to this canvas">+ Add</button>
             </div>
         `;
+        const swatch = wrap.querySelector('.canvas-color-swatch');
+        if (swatch) swatch.style.background = safeColor;
         this._wireCanvasGroupEl(wrap, canvas);
         return wrap;
     }

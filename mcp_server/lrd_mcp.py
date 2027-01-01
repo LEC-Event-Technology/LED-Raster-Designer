@@ -21,6 +21,7 @@ work.
 
 import json
 import os
+import posixpath
 import sys
 import urllib.error
 import urllib.parse
@@ -38,13 +39,35 @@ PAGE_ID = 'mcp'
 # launch handshake. The named tools never call them either.
 BLOCKED_PREFIXES = (
     '/api/app/quit',
-    '/api/update/download',
-    '/api/update/install',
+    '/api/update/',
     '/api/native-dialog/',
     '/api/launch/',
-    '/api/logs/reveal',
-    '/api/output/native/open',
+    '/api/logs',
+    '/api/output/',
     '/api/panel-catalog/refresh',
+)
+
+# Explicit allowlist of show and catalog API prefixes reachable via api_request.
+ALLOWED_API_PREFIXES = (
+    '/api/project',
+    '/api/beaches',
+    '/api/canvas',
+    '/api/layer',
+    '/api/processors',
+    '/api/processor-catalog',
+    '/api/snakes',
+    '/api/fiber-cables',
+    '/api/port-assignments',
+    '/api/presets',
+    '/api/layouts',
+    '/api/distro-presets',
+    '/api/cable-stock-presets',
+    '/api/preferences',
+    '/api/pull-sheet',
+    '/api/export',
+    '/api/panel-catalog/info',
+    '/api/system-fonts',
+    '/api/version',
 )
 
 # Fields of a screen the summary shows. The rest are styling and the
@@ -385,7 +408,7 @@ class LRDTools:
 
     def delete_processor(self, processor_id):
         """Remove a processor from the show."""
-        data, _ = self._call('DELETE', f'/api/processors/{urllib.parse.quote(str(processor_id))}')
+        data, _ = self._call('DELETE', f'/api/processors/{urllib.parse.quote(str(processor_id), safe="")}')
         self._mark_unsaved()
         return {'deleted': processor_id,
                 'processors_left': len((data or {}).get('processors') or [])}
@@ -397,14 +420,25 @@ class LRDTools:
         method = str(method or 'GET').upper()
         if method not in ('GET', 'POST', 'PUT', 'DELETE'):
             raise LRDError('method must be GET, POST, PUT or DELETE.')
-        path = '/' + str(path or '').lstrip('/')
-        if not path.startswith('/api/'):
+        raw_split = urllib.parse.urlsplit(str(path or '').strip())
+        if raw_split.scheme or raw_split.netloc:
+            raise LRDError('path must be a relative /api/ route.')
+        decoded = urllib.parse.unquote(raw_split.path)
+        if '%' in decoded or '\\' in decoded or '\x00' in decoded:
+            raise LRDError('Encoded or invalid path characters are not allowed.')
+        raw_path = '/' + decoded.lstrip('/')
+        if not raw_path.startswith('/api/'):
             raise LRDError('path must start with /api/.')
-        bare = urllib.parse.urlsplit(path).path
-        if any(bare.startswith(p) for p in BLOCKED_PREFIXES) or '..' in bare:
+        if '..' in raw_path.split('/'):
+            raise LRDError(f'{raw_path} is not available through MCP.')
+        bare = posixpath.normpath(raw_path)
+        if (any(bare == p.rstrip('/') or bare.startswith(p) for p in BLOCKED_PREFIXES)
+                or not any(bare == p or bare.startswith(p + '/') for p in ALLOWED_API_PREFIXES)):
             raise LRDError(f'{bare} acts on the computer, not the show, and is not '
                            'available through MCP.')
-        data, _ = self._call(method, path, body, ok=range(200, 300))
+        # Checked decoded, sent encoded: a name may hold spaces or accents.
+        clean_url = urllib.parse.quote(bare, safe='/') + (('?' + raw_split.query) if raw_split.query else '')
+        data, _ = self._call(method, clean_url, body, ok=range(200, 300))
         if method != 'GET':
             self._mark_unsaved()
         return data

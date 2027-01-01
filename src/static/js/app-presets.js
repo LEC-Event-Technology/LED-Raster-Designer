@@ -188,7 +188,7 @@ class _Presets {
                 id: `preset:${entry.name}`,
                 kind: 'preset',
                 label: entry.name,
-                sublabel: this.formatPresetSublabel(entry),
+                sublabel: this.escapeHtml(this.formatPresetSublabel(entry)),
                 pickerKey: entry.name
             }));
             // A favorite row shows what a pick of it makes: the library's
@@ -205,11 +205,11 @@ class _Presets {
                     kind: 'favorite',
                     panel: p,
                     label: this._catalogModelLabel(shown._mfr, shown),
-                    sublabel: this.formatPresetSublabel({
+                    sublabel: this.escapeHtml(this.formatPresetSublabel({
                         cabinet_width: shown.pixels_w, cabinet_height: shown.pixels_h,
                         panel_width_mm: shown.width_mm, panel_height_mm: shown.height_mm,
                         panelWatts: shown.watts_max
-                    }),
+                    })),
                     pickerKey: this._favoriteKey(p._mfr, p.name)
                 };
             });
@@ -2081,7 +2081,7 @@ class _Presets {
         .then(layer => {
             sendClientLog('add_image_layer', { id: layer.id, name: layer.name });
             this.initializeLayerDefaults(layer);
-            if (layer.imageData) {
+            if (typeof layer.imageData === 'string' && /^data:image\/(?:png|jpe?g|webp|gif|bmp|avif|svg\+xml);base64,/i.test(layer.imageData)) {
                 const img = new Image();
                 img.onload = () => {
                     if (layer._imageObj !== img) return;

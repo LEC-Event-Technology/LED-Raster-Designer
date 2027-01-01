@@ -134,8 +134,12 @@ def _reject_if_not_host():
     before this, by app.py refuse_foreign_pages. Returns a response to
     return, or None.
     """
-    from routes_dialog import _is_same_machine
+    import show_sessions
     addr = request.remote_addr or ''
+    if show_sessions.multi_show():
+        log_event('logs_host_action_rejected_hosted', {'path': request.path})
+        return jsonify({'error': 'Only available on the host machine.'}), 403
+    from routes_dialog import _is_same_machine
     if _is_same_machine(addr):
         return None
     log_event('logs_host_action_rejected_remote',

@@ -141,6 +141,9 @@ def _public_hosts():
     return frozenset(n.strip().lower() for n in names if n.strip())
 
 
+_LOCAL_HOST_SUFFIXES = ('.local', '.lan', '.home.arpa')
+
+
 def _host_is_ours(host):
     """Is the Host a request names one this app is reached at?
 
@@ -161,8 +164,11 @@ def _host_is_ours(host):
         return False
     if not name:
         return False
-    if name == 'localhost' or name in _public_hosts():
+    pub = _public_hosts()
+    if name == 'localhost' or name in pub:
         return True
+    if pub:
+        return name in ('127.0.0.1', '::1')
     try:
         ipaddress.ip_address(name)
         return True
@@ -172,7 +178,12 @@ def _host_is_ours(host):
         own = socket.gethostname().lower()
     except OSError:
         return False
-    return bool(own) and (name == own or name.startswith(own + '.'))
+    if not own:
+        return False
+    short = own.split('.', 1)[0]
+    return (name in (own, short)
+            or any(name == own + sfx or (short and name == short + sfx)
+                   for sfx in _LOCAL_HOST_SUFFIXES))
 
 
 def page_reason(host, origin=None, referer=None, site=None):
@@ -273,6 +284,11 @@ def socket_origin_allowed(origin, environ):
 
 @dialog_bp.before_request
 def _local_only():
+    import show_sessions
+    if show_sessions.multi_show():
+        log_event('native_dialog_rejected_hosted', {'path': request.path})
+        return jsonify({'ok': False,
+                        'error': 'Native dialogs are only available on the host machine.'}), 403
     addr = request.remote_addr or ''
     # A page from another site is refused before this, by app.py
     # refuse_foreign_pages (a form post to write-file needs no permission

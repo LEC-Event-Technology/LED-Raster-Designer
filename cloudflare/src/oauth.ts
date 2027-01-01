@@ -25,6 +25,7 @@ import {
 	type JSONWebKeySet,
 	type JWTPayload,
 } from "jose";
+import { MAX_METADATA_BYTES, readResponseJson } from "./files";
 
 export const JWT_BEARER = "urn:ietf:params:oauth:grant-type:jwt-bearer";
 export const SCOPE = "lrd";
@@ -158,7 +159,30 @@ export interface ClientInfo {
 	redirect_uris: string[];
 }
 
+const CLIENT_CACHE_MAX = 64;
+const CLIENT_CACHE_TTL_MS = 3600_000;
+const OUTBOUND_TIMEOUT_MS = 5000;
 const clientCache = new Map<string, { at: number; info: ClientInfo }>();
+
+function isDisallowedClientHost(hostname: string): boolean {
+	const h = hostname.toLowerCase();
+	if (!h || h === "localhost" || h.startsWith("[") || /^\d+\.\d+\.\d+\.\d+$/.test(h)) return true;
+	return h.endsWith(".local") || h.endsWith(".lan") || h.endsWith(".internal") || h.endsWith(".home.arpa");
+}
+
+function cacheClientInfo(clientId: string, info: ClientInfo) {
+	const t = Date.now();
+	if (clientCache.size >= CLIENT_CACHE_MAX) {
+		for (const [k, v] of clientCache) {
+			if (t - v.at >= CLIENT_CACHE_TTL_MS) clientCache.delete(k);
+		}
+		if (clientCache.size >= CLIENT_CACHE_MAX) {
+			const oldest = clientCache.keys().next().value;
+			if (oldest !== undefined) clientCache.delete(oldest);
+		}
+	}
+	clientCache.set(clientId, { at: t, info });
+}
 
 export async function clientMetadata(clientId: string, fetcher: Fetch): Promise<ClientInfo> {
 	let url: URL;
@@ -167,16 +191,20 @@ export async function clientMetadata(clientId: string, fetcher: Fetch): Promise<
 	} catch {
 		throw new OAuthError("invalid_client", "client_id must be the URL of a client metadata document");
 	}
-	if (url.protocol !== "https:" || url.hash || url.pathname === "/") {
-		throw new OAuthError("invalid_client", "client_id must be an https URL with a path");
+	if (url.protocol !== "https:" || url.port || url.username || url.password || url.hash || url.pathname === "/" || isDisallowedClientHost(url.hostname)) {
+		throw new OAuthError("invalid_client", "client_id must be a public https URL with a path");
 	}
 	const hit = clientCache.get(clientId);
-	if (hit && Date.now() - hit.at < 3600_000) return hit.info;
+	if (hit && Date.now() - hit.at < CLIENT_CACHE_TTL_MS) return hit.info;
 	let doc: any;
 	try {
-		const resp = await fetcher(clientId, { headers: { Accept: "application/json" }, redirect: "manual" });
+		const resp = await fetcher(clientId, {
+			headers: { Accept: "application/json" },
+			redirect: "manual",
+			signal: AbortSignal.timeout(OUTBOUND_TIMEOUT_MS),
+		});
 		if (!resp.ok) throw new Error(`status ${resp.status}`);
-		doc = await resp.json();
+		doc = await readResponseJson(resp, MAX_METADATA_BYTES);
 	} catch (e) {
 		throw new OAuthError("invalid_client", `could not read the client metadata document (${(e as Error).message})`);
 	}
@@ -184,7 +212,7 @@ export async function clientMetadata(clientId: string, fetcher: Fetch): Promise<
 		throw new OAuthError("invalid_client", "the client metadata document does not name this client_id");
 	}
 	const info: ClientInfo = { client_id: clientId, client_name: doc.client_name, redirect_uris: doc.redirect_uris.filter((u: unknown) => typeof u === "string") };
-	clientCache.set(clientId, { at: Date.now(), info });
+	cacheClientInfo(clientId, info);
 	return info;
 }
 
@@ -371,9 +399,13 @@ async function issuerKeys(iss: string, fetcher: Fetch, fresh: boolean) {
 	const hit = jwksCache.get(iss);
 	if (hit && !fresh && Date.now() - hit.at < 3600_000) return hit.set;
 	const get = async (url: string) => {
-		const resp = await fetcher(url, { headers: { Accept: "application/json" }, redirect: "manual" });
+		const resp = await fetcher(url, {
+			headers: { Accept: "application/json" },
+			redirect: "manual",
+			signal: AbortSignal.timeout(OUTBOUND_TIMEOUT_MS),
+		});
 		if (!resp.ok) throw new Error(`${url} answered ${resp.status}`);
-		return resp.json() as Promise<any>;
+		return readResponseJson<any>(resp, 64 * 1024);
 	};
 	const discovery = await get(`${iss.replace(/\/+$/, "")}/.well-known/openid-configuration`);
 	if (discovery.issuer !== iss || typeof discovery.jwks_uri !== "string" || !discovery.jwks_uri.startsWith("https://")) {

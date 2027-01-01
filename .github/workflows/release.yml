@@ -156,10 +156,16 @@ jobs:
           xcrun stapler staple "LED Raster Designer.app"
 
       - name: Create release DMG
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           if [ -z "$VERSION" ] || [ "$VERSION" = "$GITHUB_REF_NAME" ]; then
-            VERSION="${{ github.event.inputs.version }}"
+            VERSION="$INPUT_VERSION"
+          fi
+          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$'; then
+            echo "Invalid version label: $VERSION" >&2
+            exit 1
           fi
           DMG="led_raster_designer_v${VERSION}_macos.dmg"
           HOMEBREW_NO_REQUIRE_TAP_TRUST=1 brew install create-dmg
@@ -402,10 +408,17 @@ jobs:
           Remove-Item certificate.pfx
 
       - name: Create release ZIP
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
         run: |
-          $version = "${{ github.ref_name }}".TrimStart('v')
-          if (-not $version -or $version -eq "${{ github.ref_name }}") {
-            $version = "${{ github.event.inputs.version }}"
+          $version = $env:REF_NAME.TrimStart('v')
+          if (-not $version -or $version -eq $env:REF_NAME) {
+            $version = $env:INPUT_VERSION
+          }
+          if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$') {
+            Write-Error "Invalid version label: $version"
+            exit 1
           }
           # The smoke tests above ran the app from this folder, and it wrote
           # its run-time files there. A .zip carrying .lrd-unblocked would
@@ -428,10 +441,17 @@ jobs:
       # into that folder at run time.
       - name: Build Windows installer
         shell: pwsh
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
         run: |
-          $label = "${{ github.ref_name }}".TrimStart('v')
-          if (-not $label -or $label -eq "${{ github.ref_name }}") {
-            $label = "${{ github.event.inputs.version }}"
+          $label = $env:REF_NAME.TrimStart('v')
+          if (-not $label -or $label -eq $env:REF_NAME) {
+            $label = $env:INPUT_VERSION
+          }
+          if ($label -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$') {
+            Write-Error "Invalid version label: $label"
+            exit 1
           }
           $m = Select-String -Path src\VERSION.txt -Pattern '^v(\d+\.\d+\.\d+)\b' | Select-Object -First 1
           if (-not $m) { Write-Error "no version entry at the top of src/VERSION.txt"; exit 1 }
@@ -681,9 +701,11 @@ jobs:
       # also FAILS THE BUILD if VERSION.txt's top entry is not the tag being
       # released, which is the mistake worth catching before publish.
       - name: Build release notes from VERSION.txt
+        env:
+          REF_NAME: ${{ github.ref_name }}
         run: |
           python3 scripts/generate_release_notes.py \
-            --tag "${{ github.ref_name }}" \
+            --tag "$REF_NAME" \
             --out RELEASE_NOTES.md
           echo "──────── release body ────────"
           cat RELEASE_NOTES.md

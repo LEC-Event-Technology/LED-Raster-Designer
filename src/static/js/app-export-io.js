@@ -181,8 +181,11 @@ class _ExportIo {
                     lines.push(buildName(cid, suffix, ext));
                 }
             }
-            if (lines.length === 1) preview.textContent = lines[0];
-            else preview.innerHTML = lines.join('<br>');
+            preview.textContent = '';
+            lines.forEach((line, idx) => {
+                if (idx > 0) preview.appendChild(document.createElement('br'));
+                preview.appendChild(document.createTextNode(line));
+            });
         }
     }
 
