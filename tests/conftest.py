@@ -416,6 +416,15 @@ def e2e_server():
     # the request itself, in the browser.
     import routes_panel_catalog
     routes_panel_catalog._PANEL_CATALOG_RAW_URL = 'http://127.0.0.1:9/panel_catalog.json'
+    # Nor for a newer version of the app. A release newer than this checkout
+    # put the update banner on every page 3 seconds after it opened: the page
+    # moved down 37 px and any open menu closed, in the middle of whatever
+    # test was running (from 2026-12-17). test_update_banner answers the
+    # check itself, in the browser.
+    import updater
+    updater.RELEASES_URL = 'http://127.0.0.1:9/releases/latest'
+    updater.RELEASES_LIST_URL = 'http://127.0.0.1:9/releases'
+    updater._cache.update(result=None, timestamp=0)
     with app.test_client() as c:
         c.post('/api/layer/add', json={
             'name': 'Screen1',

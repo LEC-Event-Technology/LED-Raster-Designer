@@ -199,3 +199,27 @@ def test_the_menu_bars_own_lists_still_open(page):
         pg.mouse.click(800, 400)
         assert not sub.is_visible(), action
     assert not errors
+
+
+def test_a_message_never_covers_the_menu(page):
+    """A message shows at the bottom middle of the window for 2.4 seconds. It
+    lay over a menu opened there, and a click on the row under it did
+    nothing (seen as the browser tests' "intercepts pointer events",
+    2026-12-31)."""
+    pg, errors = page
+    ready(pg)
+    w, h = pg.evaluate("() => [window.innerWidth, window.innerHeight]")
+    pg.evaluate("([x, y]) => window.app.showContextMenu(x, y)", [w / 2 - 60, h - 200])
+    assert is_open(pg)
+    got = pg.evaluate("""() => {
+        const t = window.app._toast('A message over the open menu', false, 5000).getBoundingClientRect();
+        const m = document.getElementById('context-menu').getBoundingClientRect();
+        const x = (Math.max(t.left, m.left) + Math.min(t.right, m.right)) / 2;
+        const y = (Math.max(t.top, m.top) + Math.min(t.bottom, m.bottom)) / 2;
+        const top = document.elementFromPoint(x, y);
+        return { overlap: t.left < m.right && m.left < t.right && t.top < m.bottom && m.top < t.bottom,
+                 menu: !!(top && top.closest('#context-menu')) };
+    }""")
+    assert got == {'overlap': True, 'menu': True}
+    pg.keyboard.press('Escape')
+    assert not is_open(pg) and not errors
