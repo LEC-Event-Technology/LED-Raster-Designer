@@ -22,6 +22,19 @@
 // Not the guide lock: a guide running in another window holds the show
 // with a toast and its own refusals (app-core.js _refuseWhileGuideElsewhere);
 // this is the app itself being gone.
+//
+// AN IDLE TAB ON THE HOSTED SERVER (2026-12-31). The hosted server
+// stops itself when nobody uses it, and an open page's socket counts as
+// use, so a tab forgotten overnight kept it running all night. A page on
+// the hosted server (window.LRD_SHOW) untouched for IDLE_MS lets its socket
+// go and refuses its own writes, as it would with the app gone: its copy
+// may be old by the time somebody is back. The first move, key or return to
+// the tab brings it back, and input waits behind "Reconnecting" until it
+// is: the server still on the same run sends the show as it stands now (a
+// socket's reconnect) and the undo history stays; a server that stopped in
+// between is a new run, and the page reloads onto it. A tab feeding an
+// output display or running a guide is in use. The desktop app's pages
+// never do this.
 import { LEDRasterApp, SERVER_LINK, LIVE_WRITES } from './app-core.js';
 import { sendClientLog } from './helpers.js';
 
@@ -32,10 +45,18 @@ const RETRY_MS = [1000, 1500, 2000, 3000, 5000];
 // After a Quit, a server still answering with the same run for this long
 // did not quit after all: the page follows it again.
 const QUIT_SETTLE_MS = 15000;
+// Hosted server: this long with no input and the page lets its socket go.
+// (window.__lrdIdleMs is the tests' own.)
+const IDLE_MS = 10 * 60 * 1000;
+// Coming back may start the server (about 3 s), so the check waits longer.
+const WAKE_PROBE_MS = 30000;
+// The show the server sends on the reconnect; without it the page reloads.
+const WAKE_SHOW_MS = 10000;
 
 export const SERVER_GONE_TEXT = "LED Raster Designer isn't running. Start it to keep working.";
 const UPDATING_TEXT = 'LED Raster Designer is updating. This page comes back by itself when it opens again.';
 const LOST_TEXT = 'Your last changes may not have been saved.';
+const WAKING_TEXT = 'Reconnecting…';
 const WAIT_TEXT = 'This page reconnects by itself when the app is running again.';
 
 // ── Nothing the person does reaches the page behind the overlay ──────────
@@ -47,8 +68,12 @@ const BLOCKED_EVENTS = ['keydown', 'keyup', 'keypress', 'beforeinput', 'input', 
     'pointerdown', 'pointerup', 'touchstart', 'touchend', 'touchmove', 'wheel',
     'dragstart', 'dragover', 'drop', 'submit'];
 let blocking = false;
+// The page's input watch (_wireIdleLink): told of every input before it is
+// let through, so the one that wakes an idle page waits with the rest.
+let onInput = null;
 
 function swallow(e) {
+    if (onInput) onInput();
     if (!blocking) return;
     e.stopImmediatePropagation();
     if (e.cancelable) e.preventDefault();
@@ -57,6 +82,12 @@ function swallow(e) {
 if (typeof window !== 'undefined') {
     BLOCKED_EVENTS.forEach((type) => {
         window.addEventListener(type, swallow, { capture: true, passive: false });
+    });
+    ['pointermove', 'focus'].forEach((type) => {
+        window.addEventListener(type, () => { if (onInput) onInput(); }, { capture: true, passive: true });
+    });
+    document.addEventListener('visibilitychange', () => {
+        if (onInput && document.visibilityState === 'visible') onInput();
     });
 }
 
@@ -94,6 +125,84 @@ class _ServerLink {
         });
         s.on('connect', () => this._linkConnected());
         s.on('app_quitting', () => this._linkQuitting('server'));
+        this._wireIdleLink();
+    }
+
+    // ── An idle tab on the hosted server ─────────────────────────────────
+
+    _wireIdleLink() {
+        if (!window.LRD_SHOW) return;
+        const idleMs = Number(window.__lrdIdleMs) > 0 ? Number(window.__lrdIdleMs) : IDLE_MS;
+        let last = Date.now();
+        onInput = () => {
+            last = Date.now();
+            if (this._linkAsleep) this._linkWake();
+        };
+        setInterval(() => {
+            if (Date.now() - last >= idleMs) this._linkSleep();
+        }, Math.min(30000, idleMs / 4));
+    }
+
+    // Is this page doing something with nobody at it?
+    _linkInUse() {
+        if (LIVE_WRITES.out > 0) return true;
+        const guide = window.QuickStart && typeof window.QuickStart.state === 'function'
+            ? window.QuickStart.state() : null;
+        if (guide && guide.visible) return true;
+        return (this._outputDisplayWindows || []).some(e => this._outputDisplayLive(e));
+    }
+
+    _linkSleep() {
+        if (this._linkAsleep || SERVER_LINK.gone || this._linkTimer || this._linkProbing) return;
+        if (!this.socket || !this.socket.connected || this._linkInUse()) return;
+        // A field left half typed is entered first, as a click elsewhere
+        // enters it. What it writes goes out, and the next check sleeps.
+        const el = document.activeElement;
+        if (el && el !== document.body && el.matches && el.matches('input, textarea, select, [contenteditable]')) {
+            el.blur();
+            return;
+        }
+        sendClientLog('server_link_idle');
+        this._linkAsleep = true;
+        SERVER_LINK.gone = true;
+        SERVER_LINK.lost = false;
+        this.socket.disconnect();
+        const status = document.getElementById('status-message');
+        if (status) status.textContent = 'Paused';
+    }
+
+    async _linkWake() {
+        if (!this._linkAsleep) return;
+        this._linkAsleep = false;
+        this._linkWaking = true;
+        this._linkShowOverlay();
+        let session = null;
+        for (let attempt = 0; !session; attempt += 1) {
+            session = await this._linkProbe(WAKE_PROBE_MS);
+            if (!session) {
+                const delay = RETRY_MS[Math.min(attempt, RETRY_MS.length - 1)];
+                await new Promise(done => setTimeout(done, delay));
+            }
+        }
+        // A new run, or a write this page tried while it was away: the
+        // server's show, from the start.
+        if (session !== this._serverSessionId || SERVER_LINK.lost) {
+            this._linkFollow('idle');
+            return;
+        }
+        const shown = new Promise((done) => {
+            this.socket.once('project_data', () => done(true));
+            setTimeout(() => done(false), WAKE_SHOW_MS);
+        });
+        this.socket.connect();
+        if (!await shown) {
+            this._linkFollow('idle_no_show');
+            return;
+        }
+        this._linkWaking = false;
+        SERVER_LINK.gone = false;
+        this._linkHideOverlay();
+        sendClientLog('server_link_idle_back');
     }
 
     // Is the overlay up?
@@ -147,13 +256,17 @@ class _ServerLink {
         });
     }
 
-    // The server's run id, or null when it does not answer.
-    async _linkProbe() {
+    // The server's run id, or null when it does not answer. A hosted server
+    // whose sign-in ran out sends the page to sign in: no run of the app has
+    // that name, so the page reloads, and the reload signs in.
+    async _linkProbe(timeoutMs = PROBE_TIMEOUT_MS) {
         this._linkProbing = true;
         const ctl = typeof AbortController === 'function' ? new AbortController() : null;
-        const timer = ctl ? setTimeout(() => ctl.abort(), PROBE_TIMEOUT_MS) : null;
+        const timer = ctl ? setTimeout(() => ctl.abort(), timeoutMs) : null;
         try {
-            const res = await fetch('/api/server-session', { cache: 'no-store', signal: ctl ? ctl.signal : undefined });
+            const res = await fetch('/api/server-session',
+                { cache: 'no-store', redirect: 'manual', signal: ctl ? ctl.signal : undefined });
+            if (res.type === 'opaqueredirect') return 'sign-in';
             if (!res.ok) return null;
             const data = await res.json();
             return data && data.session_id ? String(data.session_id) : null;
@@ -243,8 +356,10 @@ class _ServerLink {
             document.body.appendChild(el);
         }
         const updating = typeof window !== 'undefined' && window.__lrdUpdateInstalling === true;
-        el.querySelector('#server-gone-text').textContent = updating ? UPDATING_TEXT : SERVER_GONE_TEXT;
-        el.querySelector('#server-gone-wait').textContent = updating ? '' : WAIT_TEXT;
+        const waking = this._linkWaking === true;
+        el.classList.toggle('server-gone-waking', waking);
+        el.querySelector('#server-gone-text').textContent = waking ? WAKING_TEXT : updating ? UPDATING_TEXT : SERVER_GONE_TEXT;
+        el.querySelector('#server-gone-wait').textContent = waking || updating ? '' : WAIT_TEXT;
         const lost = el.querySelector('#server-gone-lost');
         lost.textContent = LOST_TEXT;
         const sayLost = () => { lost.hidden = !SERVER_LINK.lost; };
@@ -257,9 +372,19 @@ class _ServerLink {
         if (document.activeElement && typeof document.activeElement.blur === 'function') {
             try { document.activeElement.blur(); } catch (_) { /* nothing focused */ }
         }
-        [...document.body.children].forEach((child) => {
-            if (child !== el && child.tagName !== 'SCRIPT') child.inert = true;
-        });
+        this._linkInert = [...document.body.children]
+            .filter(child => child !== el && child.tagName !== 'SCRIPT' && !child.inert);
+        this._linkInert.forEach((child) => { child.inert = true; });
+    }
+
+    // An idle page is back on the same run (_linkWake): the page as it was.
+    _linkHideOverlay() {
+        blocking = false;
+        if (this._linkLostWatch) { clearInterval(this._linkLostWatch); this._linkLostWatch = null; }
+        (this._linkInert || []).forEach((child) => { child.inert = false; });
+        this._linkInert = null;
+        const el = document.getElementById('server-gone-overlay');
+        if (el) el.remove();
     }
 }
 
@@ -271,6 +396,9 @@ function ensureStyles() {
 #server-gone-overlay { position: fixed; inset: 0; z-index: 2147483000; display: flex;
     align-items: center; justify-content: center; padding: 16px; box-sizing: border-box;
     background: rgba(0, 0, 0, 0.62); cursor: default; }
+/* Back in well under a second when the server is up: no flash for that. */
+#server-gone-overlay.server-gone-waking { animation: server-gone-in 0.2s 0.4s both; }
+@keyframes server-gone-in { from { opacity: 0; } }
 #server-gone-overlay .server-gone-card { box-sizing: border-box; width: 440px; max-width: 100%;
     padding: 18px 20px; background: var(--ps-panel, #2e2e2e); color: var(--ps-text, #f0f0f0);
     border: 1px solid var(--ps-dark, #131313); border-left: 3px solid var(--ps-accent, #e22330);

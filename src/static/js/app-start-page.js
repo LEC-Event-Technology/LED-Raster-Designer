@@ -466,7 +466,10 @@ class _StartPage {
         if (!place || typeof place !== 'object') return null;
         const nav = this._navigationType();
         if (nav !== null && nav !== 'reload' && nav !== 'back_forward') return null;
-        if (!this._serverSessionId || place.server !== this._serverSessionId) return null;
+        // A tab that sat idle comes back to the same show on the hosted
+        // server, on whichever run it is (app-server-link.js _linkWake).
+        const idle = place.idle === true && !!window.LRD_SHOW;
+        if (!this._serverSessionId || (place.server !== this._serverSessionId && !idle)) return null;
         this._reloadPlace = {
             tab: typeof place.tab === 'string' ? place.tab : null,
             pending: place.pending === 'launch' || place.pending === 'new' ? place.pending : null,
@@ -499,6 +502,7 @@ class _StartPage {
             };
         }
         place.server = this._serverSessionId || null;
+        place.idle = this._linkWaking === true;
         // Who this page was: the launch page's reload keeps its claim
         // (_claimLaunchPage). Gone before the server answered, the claim
         // may still be the page's before it, so that one is named too.
