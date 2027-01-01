@@ -29,6 +29,8 @@ export const APP_PORT = 8080;
 export const MCP_PORT = 8081;
 // Stop the container after this long with no request. Shows are written to
 // D1 every few seconds and on shutdown, so stopping loses nothing.
+// An open editor page's socket counts as use; a page nobody touches for ten
+// minutes lets it go (src/static/js/app-server-link.js).
 const INACTIVITY_TIMEOUT_MS = 10 * 60 * 1000;
 // Header the Worker uses to say which container port a request is for.
 export const PORT_HEADER = "x-lrd-port";
