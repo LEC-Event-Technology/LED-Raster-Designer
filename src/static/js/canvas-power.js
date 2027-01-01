@@ -3,6 +3,14 @@
 // and before main.js; every method here lands on CanvasRenderer.prototype by
 // name, so a name defined in two canvas-*.js files is a silent overwrite -
 // tests/test_js_modules.py fails on that.
+
+// Line to line in a breakout box tag on two lines, in text sizes.
+const BOX_TAG_LEAD = 1.2;
+// The small gap between a wall and a box tag outside it, and how far off
+// the wall's edge the line runs that says what a box feeds, in text sizes.
+const BOX_TAG_GAP = 0.65;
+const BOX_SPAN_OFF = 0.16;
+
 Object.assign(CanvasRenderer.prototype, {
     getPowerCircuitPalette() {
         return ['#FF0000', '#FF8C00', '#FFE600', '#00CC00', '#1E4CFF', '#8A2BE2'];
@@ -66,6 +74,15 @@ Object.assign(CanvasRenderer.prototype, {
 
     preparePowerLayerRenderData(layer) {
         if (!window.app) return;
+        // A pass that only moves the view (canvas.js renderView) keeps the
+        // maps this screen was given since the plan last changed: they are
+        // stamped as this frame's and nothing is worked out again.
+        if (!this._powerPrepFrame) this._powerPrepFrame = new WeakMap();
+        if (!this._powerPrepEpoch) this._powerPrepEpoch = new WeakMap();
+        if (this._planReuse && this._powerPrepEpoch.get(layer) === this._planEpoch) {
+            this._powerPrepFrame.set(layer, this._renderSeq || 0);
+            return;
+        }
         const isCustom = (layer.powerFlowPattern || 'tl-h') === 'custom';
         let error = null;
         let circuits = [];
@@ -196,8 +213,8 @@ Object.assign(CanvasRenderer.prototype, {
         // Which frame these maps belong to. Kept off the layer object (a
         // WeakMap on the renderer) so it is not one more transient key the
         // preset, file-load and history code has to remember to strip.
-        if (!this._powerPrepFrame) this._powerPrepFrame = new WeakMap();
         this._powerPrepFrame.set(layer, this._renderSeq || 0);
+        this._powerPrepEpoch.set(layer, this._planEpoch || 0);
     },
 
     renderPowerArrows(layer) {
@@ -300,7 +317,8 @@ Object.assign(CanvasRenderer.prototype, {
         // example. just put it right above that or under it" - so a head
         // reads "S1-1 · 10' True1 · 2fer". With the cable tags off the pill
         // takes the tag's place beside the disc; with the Nfer tags off
-        // there is no pill (OVER alone excepted, _nferTagText). Every disc
+        // there is no pill (OVER alone excepted, and the circuit's amps
+        // with Show Circuit Amps on, _nferTagText). Every disc
         // a shared circuit gets carries it - the one label at the fan-out,
         // or a disc per member where a member run draws its own.
         const labelDiscs = [];
@@ -313,9 +331,12 @@ Object.assign(CanvasRenderer.prototype, {
         // touch wears its jumper's length at the middle of its segment; a
         // short link wears nothing (app-jumpers jumperLongLinkMap, keyed by
         // the real cabinets, a cross-member shim through its srcPanel).
+        // (worked out once a pass, app-power.js _planMemoCall: the map is
+        // only read here)
         const jumpMap = (layer.showPowerCableTags === true && window.app
                 && typeof window.app.jumperLongLinkMap === 'function')
-            ? window.app.jumperLongLinkMap(layer, 'power') : null;
+            ? window.app._planMemoCall('jumperLongLinkMap', layer, 'power',
+                () => window.app.jumperLongLinkMap(layer, 'power')) : null;
         const pendingJumps = [];
         const collectJumps = (panels) => {
             if (!jumpMap || !jumpMap.size) return;
@@ -348,7 +369,8 @@ Object.assign(CanvasRenderer.prototype, {
             if (customIds) g.runIds.forEach(id => gangByRun.set(id, g));
         }
         // A circuit of one run past its limit carries the same pill, OVER
-        // alone, and one read at average its figure (_circuitFlags).
+        // alone, and with Show Circuit Amps on every circuit its amps
+        // (_circuitFlags).
         for (const g of this._circuitFlags(layer)) {
             if (!gangByRun.has(g.num)) gangByRun.set(g.num, g);
         }
@@ -406,8 +428,24 @@ Object.assign(CanvasRenderer.prototype, {
                 segs: this._tagRunSegs(runSegs.filter(g => g[4] === t.run), F),
                 gang: t.gang,
             })).filter(h => h.text || h.nfer);
-            const placed = this.placeTagHeads(heads, labelSize, bounds, discsU, taken,
-                                              this._tagSideKey('power', layer));
+            const fixed = taken.slice();
+            const sideKey = this._tagSideKey('power', layer);
+            // Placed once a plan (canvas.js render's plan memo): a pass that
+            // only moves the view finds the same heads, discs, runs and frame
+            // and takes the places the pass before worked out.
+            const memo = !this._tagJobs && !this.exportMode && window.app ? window.app._planMemo : null;
+            const places = memo ? (memo.get('tagPlaces') || memo.set('tagPlaces', new Map()).get('tagPlaces')) : null;
+            const sig = places ? this._tagPlaceKey(layer, heads, labelSize, bounds, discsU, taken, runSegs, lineWidth, sideKey) : null;
+            const had = places ? places.get(sig) : null;
+            let placed;
+            if (had) {
+                placed = had.placed;
+                if (sideKey && this._tagSideMemo && had.side) this._tagSideMemo.set(sideKey, had.side);
+            } else {
+                placed = this.placeTagHeads(heads, labelSize, bounds, discsU, taken, sideKey);
+                this._clearTags({ layer, heads, placed, labelSize, bounds, discs: discsU, fixed, badges: [], runs: runSegs, lineW: lineWidth, F });
+                if (places) places.set(sig, { placed, side: sideKey && this._tagSideMemo ? this._tagSideMemo.get(sideKey) : null });
+            }
             heads.forEach((h, i) => {
                 const { tag, pill } = placed[i];
                 if (tag) paint(h.text, tag, undefined, undefined);
@@ -1137,7 +1175,8 @@ Object.assign(CanvasRenderer.prototype, {
         // 80% of the breaker on a US screen (app circuitCapacity).
         const cap = typeof window.app.circuitCapacity === 'function'
             ? window.app.circuitCapacity(layer).amps : (parseFloat(layer.powerAmperage) || 0);
-        const byNum = this._circuitLegs(layer);
+        const specs = new Map();
+        const byNum = this._circuitLegs(layer, specs);
         return shared.map(c => {
             const leg = byNum.get(c.num);
             const amps = leg ? leg.amps || 0 : 0;
@@ -1147,27 +1186,47 @@ Object.assign(CanvasRenderer.prototype, {
             const state = this._circuitStateAt(cap, amps, ampsAvg, !!(leg && leg.readsAvg));
             return { num: c.num, runIds: c.runIds.slice(), ways: c.runIds.length,
                      over: state === 'over', amps, ampsAvg,
-                     ...this._circuitAvgReading(leg),
+                     ...this._circuitAmpsReading(layer, leg, specs.get(c.num)),
                      panels: c.panels, layers: c.layers };
         });
     },
 
     // circuit number -> its soca plan leg ({ amps, ampsAvg, ... }).
-    _circuitLegs(layer) {
+    // `specs`, when given, is filled with circuit number -> the source
+    // spec of its multi (a screen fed from several kinds of source).
+    _circuitLegs(layer, specs) {
         const byNum = new Map();
         if (window.app && typeof window.app.getSocaPlan === 'function') {
             (window.app.getSocaPlan(layer) || []).forEach(s =>
-                (s.legs || []).forEach(l => byNum.set(l.circuit, l)));
+                (s.legs || []).forEach(l => {
+                    byNum.set(l.circuit, l);
+                    if (specs && s.spec) specs.set(l.circuit, s.spec);
+                }));
         }
         return byNum;
     },
 
-    // A circuit planned by average power (app circuitReadsAverage, owner
-    // 2026-12-14) wears its average amps against its breaker on its tag,
-    // `avgText` "17.1 A of 20 A"; nothing on every other circuit.
-    _circuitAvgReading(leg) {
-        if (!leg || !leg.readsAvg || !window.app || typeof window.app.circuitAvgText !== 'function') return {};
-        return { avgText: window.app.circuitAvgText(leg.ampsAvg, leg.breakerA) };
+    // SHOW CIRCUIT AMPS (owner, 2026-12-18). "the tags don't need to show
+    // how much amps per two fer or three fer. maybe we add a check box for
+    // that?", then "the show amps should be just for any power circuit",
+    // "but again only when checked". Per screen (showPowerCircuitAmps),
+    // default OFF, saved shows included, and the same test in exportMode
+    // so the PDF matches the screen. Off, no tag wears amps. On, EVERY
+    // circuit's tag reads its amps against its breaker, `ampsText`
+    // "16.2 A of 20 A" (app circuitAvgText): at average on a circuit that
+    // reads at average (app circuitReadsAverage, owner 2026-12-14), at max
+    // on every other one. The breaker is the one the plan reads it against:
+    // its own multi's source on a screen fed from several, else the
+    // screen's (app getSocaPlan).
+    _circuitAmpsReading(layer, leg, spec) {
+        if (!layer || layer.showPowerCircuitAmps !== true) return {};
+        const app = window.app;
+        if (!leg || !app || typeof app.circuitAvgText !== 'function') return {};
+        if (leg.readsAvg) return { ampsText: app.circuitAvgText(leg.ampsAvg, leg.breakerA) };
+        const breakerA = spec && Number(spec.breakerA) > 0 ? Number(spec.breakerA)
+            : (typeof app.circuitCapacity === 'function' ? Number(app.circuitCapacity(layer).breakerA) || 0 : 0);
+        if (!(breakerA > 0)) return {};
+        return { ampsText: app.circuitAvgText(leg.amps || 0, breakerA) };
     },
 
     // 'over' or null for a circuit against `cap`, on the figure it reads.
@@ -1182,8 +1241,9 @@ Object.assign(CanvasRenderer.prototype, {
     // own ({ num, ways: 1, over }): a hand-drawn or redrawn circuit can
     // carry more than an automatic one ever packs, and the wall says OVER.
     // A circuit read at average (owner, 2026-12-14) is OVER only past its
-    // limit at average, and every one of them wears its figure (avgText).
-    // Shared circuits are _nferGangs'.
+    // limit at average. With Show Circuit Amps on (owner, 2026-12-18)
+    // every circuit wears its figure (ampsText, _circuitAmpsReading); off,
+    // only an OVER one has a pill. Shared circuits are _nferGangs'.
     _circuitFlags(layer) {
         if (!window.app || typeof window.app.screenCircuits !== 'function') return [];
         if ((layer.type || 'screen') !== 'screen') return [];
@@ -1199,26 +1259,29 @@ Object.assign(CanvasRenderer.prototype, {
         // it, at the screen's voltage): every frame of every other screen
         // stays as cheap as it was. A screen fed from several kinds of
         // source draws at each source's voltage, so it always reads it.
-        // A screen planned by average reads it too: every one of its
-        // circuits wears its average figure (_circuitAvgReading).
+        // A screen planned by average reads it too (it is judged at
+        // average), and so does one with Show Circuit Amps on: every one
+        // of its circuits wears its figure (_circuitAmpsReading).
         const volts = parseFloat(layer.powerVoltage) || 0;
         const mixed = Array.isArray(layer.powerSources) && layer.powerSources.length > 0;
         const byAverage = typeof app.plansByAverage === 'function' && app.plansByAverage(layer);
-        if (!mixed && !byAverage && typeof app._circuitWatts === 'function' && volts > 0) {
+        const amps = layer.showPowerCircuitAmps === true;
+        if (!mixed && !byAverage && !amps && typeof app._circuitWatts === 'function' && volts > 0) {
             const boxW = (c) => (typeof app.boxPowerCircuitWatts === 'function'
                 ? app.boxPowerCircuitWatts(layer, c.num, volts) : 0);
             const past = single.some(c => (app._circuitWatts(layer, c.panels, c.layers) + boxW(c)) / volts
                 > cap + 1e-9);
             if (!past) return [];
         }
-        const legs = this._circuitLegs(layer);
+        const specs = new Map();
+        const legs = this._circuitLegs(layer, specs);
         const out = [];
         for (const c of single) {
             const leg = legs.get(c.num);
             if (!leg) continue;
             const state = this._circuitStateAt(cap, leg.amps || 0, leg.ampsAvg, !!leg.readsAvg);
-            const reading = this._circuitAvgReading(leg);
-            if (!state && !reading.avgText) continue;
+            const reading = this._circuitAmpsReading(layer, leg, specs.get(c.num));
+            if (!state && !reading.ampsText) continue;
             out.push({ num: c.num, runIds: [c.num], ways: 1, over: state === 'over',
                        amps: leg.amps || 0, ampsAvg: leg.ampsAvg,
                        ...reading, panels: c.panels, layers: c.layers });
@@ -1226,7 +1289,7 @@ Object.assign(CanvasRenderer.prototype, {
         return out;
     },
 
-    // The Nfer pill's text for one shared circuit, or null for no pill.
+    // The Nfer pill's text for one circuit's pill, or null for no pill.
     // "2fer" / "3fer", "· OVER" appended when the shared load is past the
     // circuit's amps. The tag is text the user may not want on the wall -
     // "i need a way to disable the twofer/3fer text on the screen if i
@@ -1235,6 +1298,11 @@ Object.assign(CanvasRenderer.prototype, {
     // screen. An OVER gang is a warning, not decoration: with the tags off
     // it still prints OVER alone, because a red stroke by itself is easy
     // to miss on a busy wall.
+    // With Show Circuit Amps on (owner, 2026-12-18) the circuit's amps
+    // against its breaker follow the 2fer / 3fer, "3fer · 16.2 A of 20 A",
+    // and stand alone on a circuit of one run or with the 2fer / 3fer tags
+    // off; OVER after them past the limit. Off, no amps: a shared circuit
+    // reads "3fer", a circuit of one run has no pill unless it is OVER.
     _nferTagText(layer, gang) {
         const tagsOff = layer.showPowerNferTags === false;
         if (gang.over && this._rlFrame) {
@@ -1243,19 +1311,12 @@ Object.assign(CanvasRenderer.prototype, {
                 + (gang.ways > 1 ? ` (${gang.ways}fer)` : ''));
         }
         const flag = gang.over ? 'OVER' : '';
-        // Planned by average power (owner, 2026-12-14): the circuit's
-        // average against its breaker leads, "17.1 A of 20 A", "· OVER"
-        // after it past its limit at average, on every circuit of the
-        // screen and with the tags off too - it is the circuit's reading,
-        // as OVER is its warning.
-        if (gang.avgText) {
-            const said = [gang.avgText, flag].filter(Boolean).join(' · ');
-            return gang.ways < 2 || tagsOff ? said : `${gang.ways}fer · ${said}`;
-        }
-        // a circuit of one run wears the flag alone (_circuitFlags)
-        if (gang.ways < 2) return flag || null;
-        if (tagsOff && !flag) return null;
-        return tagsOff ? flag : `${gang.ways}fer${flag ? ` · ${flag}` : ''}`;
+        // the 2fer / 3fer (a shared circuit, the tags on), its amps (Show
+        // Circuit Amps on, _circuitAmpsReading: at average where it reads
+        // at average, else at max), its OVER - whichever it has
+        const fer = gang.ways >= 2 && !tagsOff ? `${gang.ways}fer` : '';
+        const said = [fer, gang.ampsText || '', flag].filter(Boolean).join(' · ');
+        return said || null;
     },
 
     // The Nfer pill's colors: the tray's gang tag is the model - a dark
@@ -1294,9 +1355,14 @@ Object.assign(CanvasRenderer.prototype, {
     // widest line fits that cap. 4.5 x labelSize is about the label
     // marker's own diameter plus one: past that a pill stops reading as a
     // tag beside its label and starts covering cabinets. A tag that fits,
-    // or has no space to break at, draws exactly as it always has.
-    cableTagWidth(text, labelSize) {
-        return labelSize * 0.25 + this.cableTagLayout(text, labelSize).width;   // gap + pill
+    // or has no space to break at, stays on one line.
+    //
+    // A power cable's tag, a length and a connector, is on two lines
+    // whatever its width: the length over the connector (owner, 2026-12-16:
+    // "we should probably have most, if not all, cable tag text wrap
+    // because it saves more space and kind of looks cleaner").
+    cableTagWidth(text, labelSize, wrap) {
+        return labelSize * 0.25 + this.cableTagLayout(text, labelSize, wrap).width;   // gap + pill
     },
 
     // The words a cable tag may break between. A bare number or a single
@@ -1306,16 +1372,45 @@ Object.assign(CanvasRenderer.prototype, {
     // "Snake 1 SR A" is "Snake 1" / "SR A", where a purely width-balanced
     // break would have given "Snake" / "1 SR A". (The port label keeps its
     // raw tokens: its wrap is about circle size, and "SR" over "A1" is the
-    // shape it was built for.)
+    // shape it was built for.) A length in meters, one piece or a stock
+    // split ("30 m+8 m"), is one word too.
     _cableTagUnits(text) {
         const tokens = String(text).trim().split(/\s+/).filter(t => t.length > 0);
         const units = [];
         for (const t of tokens) {
-            const suffix = units.length > 0 && (t.length === 1 || /^\d+$/.test(t));
+            const suffix = units.length > 0 && (t.length === 1 || /^\d+$/.test(t)
+                || (/^m\+/.test(t) && /\d$/.test(units[units.length - 1])));
             if (suffix) units[units.length - 1] += ' ' + t;
             else units.push(t);
         }
         return units;
+    },
+
+    // A cable tag's length and its connector, [length, connector] ("25'"
+    // and "TRUE1", "30 m+8 m" and "powerCON"), or null for any other tag.
+    _cableTagParts(text) {
+        const m = /^([\d.,]+(?:'| m)(?:\+[\d.,]+(?:'| m))*) (\S.*)$/.exec(String(text));
+        return m ? [m[1], m[2]] : null;
+    },
+
+    // Where a tag of the Power map may break in two, [top, bottom], or null:
+    // a cable's length over its connector ("25'" over "TRUE1", "100'+25'"
+    // over "TRUE1"), and any other tag at one of its " · " joints ("2fer"
+    // over "OVER"), the joint that leaves the narrower pill. Never inside a
+    // name or a length. `widthOf` measures a string in the tag's font.
+    _tagJoint(text, widthOf) {
+        const str = String(text);
+        const parts = str.split(' · ');
+        if (parts.length > 1) {
+            let best = null, least = Infinity;
+            for (let i = 1; i < parts.length; i++) {
+                const two = [parts.slice(0, i).join(' · '), parts.slice(i).join(' · ')];
+                const w = Math.max(...two.map(widthOf));
+                if (w < least - 1e-6) { least = w; best = two; }
+            }
+            return best;
+        }
+        return this._cableTagParts(str);
     },
 
     /**
@@ -1326,8 +1421,17 @@ Object.assign(CanvasRenderer.prototype, {
      * one line gives exactly the old size + 4 pill and a stack stays as
      * tight as one tag should. When even three lines cannot meet the cap
      * the three-line split stands - it is as narrow as the tag gets.
+     *
+     * A cable's length and connector are two lines (_cableTagParts), each
+     * centered in the pill (`centered`); a connector past the cap on its own
+     * takes two of the three. `wrap` says otherwise where a tag has no clear
+     * place as it is (_clearTags): false puts a cable on one line, true any
+     * other tag on two at its joint (_tagJoint; "2fer" over "OVER").
+     * A circuit's own pill (_nferTagText: "3fer", "16.2 A of 20 A",
+     * "OVER" and their joins) is centered on every line too (owner,
+     * 2026-12-18: "it should be centered not left adjusted").
      */
-    cableTagLayout(text, labelSize) {
+    cableTagLayout(text, labelSize, wrap) {
         // The tag's text is 85% of the map's label size (owner, 2026-09-26,
         // picked from rendered sizes on his show: at 70% "the cable length
         // text is a bit small").
@@ -1335,6 +1439,15 @@ Object.assign(CanvasRenderer.prototype, {
         const padX = size * 0.45;
         const lineHeight = size;
         const str = String(text);
+        // (measured once a frame: every place a tag is tried at asks again;
+        // a frame that only moves the view keeps the measures of the frame
+        // before, canvas.js render's _planEpoch)
+        const seq = this._planEpoch || 0;
+        if (!this._tagLayouts || this._tagLayouts.seq !== seq) this._tagLayouts = { seq, done: new Map() };
+        const cable = wrap === false ? null : this._cableTagParts(str);
+        const key = `${projectFontFamily()}|${size}|${cable || wrap ? 2 : 1}|${str}`;
+        const had = this._tagLayouts.done.get(key);
+        if (had) return had;
         this.ctx.save();
         this.ctx.font = `bold ${size}px ${projectFontFamily()}`;
         const widthOf = (s) => this.ctx.measureText(s).width;
@@ -1343,7 +1456,14 @@ Object.assign(CanvasRenderer.prototype, {
         const cap = size * (4.5 / 0.7);
         let lines = [str];
         let widest = widthOf(str);
-        if (widest > cap) {
+        if (cable) {
+            lines = cable;
+            const units = this._cableTagUnits(cable[1]);
+            if (units.length > 1 && widthOf(cable[1]) > cap) {
+                lines = [cable[0], ...this._balancedSplit(units, 2, widthOf)];
+            }
+            widest = Math.max(...lines.map(widthOf));
+        } else if (widest > cap) {
             const units = this._cableTagUnits(str);
             for (let n = 2; n <= Math.min(units.length, 3); n++) {
                 lines = this._balancedSplit(units, n, widthOf);
@@ -1351,12 +1471,31 @@ Object.assign(CanvasRenderer.prototype, {
                 if (widest <= cap) break;
             }
         }
+        const joint = !cable && (wrap || lines.length === 2) ? this._tagJoint(str, widthOf) : null;
+        if (joint && lines.length === 1) {
+            lines = joint;
+            widest = Math.max(...lines.map(widthOf));
+        }
         this.ctx.restore();
-        return {
+        const out = {
             lines, size, padX, lineHeight,
+            centered: !!cable || this._isCircuitTagText(str)
+                || (!!joint && lines[0] === joint[0] && lines[1] === joint[1]),
             width: widest + padX * 2,
             height: lines.length * lineHeight + 4,
         };
+        this._tagLayouts.done.set(key, out);
+        return out;
+    },
+
+    // Whether `text` is a circuit's own pill (_nferTagText): its parts,
+    // joined by " · ", each a "2fer" / "3fer", an "OVER" or an amps
+    // reading "16.2 A of 20 A". No cable tag reads that way - a cable is a
+    // length and a connector, a data tag a name.
+    _isCircuitTagText(text) {
+        const parts = String(text).split(' · ');
+        return parts.every(p => /^\d+fer$/.test(p) || p === 'OVER'
+            || /^\d+(?:\.\d+)? A of \d+(?:\.\d+)? A$/.test(p));
     },
 
     // The pill a cable tag draws, before anything is painted: its rect in
@@ -1375,8 +1514,11 @@ Object.assign(CanvasRenderer.prototype, {
     // off its edge and so has no side of its own to keep: it slides along
     // the screen's edge instead of hanging over it. A pill hung LEFT or
     // RIGHT is never slid - it would leave the label it names.
+    // `opts.wrap`: its lines (cableTagLayout). `more` is the height its
+    // centered lines past the first add: a pill stands off a disc by its
+    // one-line height, however many lines it is on (_tagCover).
     cableTagRect(text, x, y, labelSize, opts) {
-        const tag = this.cableTagLayout(text, labelSize);
+        const tag = this.cableTagLayout(text, labelSize, opts && opts.wrap);
         const side = (opts && opts.side) || ((opts && opts.flip) ? 'left' : 'right');
         const stacked = side === 'below' || side === 'above';
         // A pill hung off a label's SIDE stands a quarter-label away, as
@@ -1408,7 +1550,11 @@ Object.assign(CanvasRenderer.prototype, {
             if (left + tag.width + rim > opts.right) left = opts.right - tag.width - rim;
             if (left - rim < opts.left) left = opts.left + rim;
         }
-        return { x: left, y: top, w: tag.width, h: tag.height, side, layout: tag, gap, rim };
+        return { x: left, y: top, w: tag.width, h: tag.height, side, layout: tag, gap, rim, more: this._tagMore(tag) };
+    },
+
+    _tagMore(layout) {
+        return layout.centered ? (layout.lines.length - 1) * layout.lineHeight : 0;
     },
 
     // A point of the frame drawCableTag notes its box in, carried where the
@@ -1484,6 +1630,8 @@ Object.assign(CanvasRenderer.prototype, {
     // covers nothing (the first clear candidate), false when every side
     // was blocked and the least bad one was taken. placeTagHeads counts
     // a head as fitting its screen's side by it.
+    // `place.only` names one side: the pill there, clear or not; and
+    // `place.wrap` says its lines (cableTagLayout, _tagSpots).
     placeCableTag(text, cx, cy, radius, labelSize, bounds, discs, own, taken, place) {
         return this._placeCableTag(text, cx, cy, radius, labelSize, bounds, discs, own, taken, place);
     },
@@ -1493,7 +1641,8 @@ Object.assign(CanvasRenderer.prototype, {
     // it picked through placeCableTag: only the placements that are drawn
     // go through the public name.
     _placeCableTag(text, cx, cy, radius, labelSize, bounds, discs, own, taken, place) {
-        const w = this.cableTagWidth(text, labelSize);
+        const wrap = place ? place.wrap : undefined;
+        const w = this.cableTagWidth(text, labelSize, wrap);
         const rightFits = cx + radius + w <= bounds.right;
         const leftFits = cx - radius - w >= bounds.left;
         const first = (!rightFits && leftFits) ? 'left' : 'right';
@@ -1507,6 +1656,7 @@ Object.assign(CanvasRenderer.prototype, {
             const head = other ? [prefer, other] : [prefer];
             order = [...head, ...order.filter(o => !head.includes(o))];
         }
+        if (place && place.only) order = [place.only];
         const stack = (place && place.stack) || null;
         const lift = stack ? stack.h + stack.gap : 0;
         // Beside the disc on the side its run leaves by, the pill sat on
@@ -1521,7 +1671,7 @@ Object.assign(CanvasRenderer.prototype, {
         const lineY = place && place.line ? place.line.y : null;
         const offLine = (side) => {
             if (run !== side || lineY == null) return cy;
-            const h = this.cableTagLayout(text, labelSize).height;
+            const h = this.cableTagLayout(text, labelSize, wrap).height;
             // clear of the arrowheads on the line too, not just the line
             const clear = Math.max(1.5, labelSize * 0.3);
             const top = cy - h / 2, bottom = cy + h / 2 + lift;
@@ -1536,6 +1686,7 @@ Object.assign(CanvasRenderer.prototype, {
             const a = anchor(side);
             const opts = { side, flip: side === 'left', top: bounds.top, bottom: bounds.bottom,
                            left: bounds.left, right: bounds.right };
+            if (wrap !== undefined) opts.wrap = wrap;
             const rect = this.cableTagRect(text, a.x, a.y, labelSize, opts);
             // the column the cost is read over: the pill, and the one
             // stacked centered with it when there is one - over it when the
@@ -1546,12 +1697,14 @@ Object.assign(CanvasRenderer.prototype, {
                 const sx = rect.x + rect.w / 2 - stack.w / 2;
                 const sy = rect.y - stack.gap - stack.h;
                 const x0 = Math.min(rect.x, sx), x1 = Math.max(rect.x + rect.w, sx + stack.w);
-                cover = { x: x0, y: sy, w: x1 - x0, h: rect.y + rect.h - sy, gap: rect.gap, rim: rect.rim };
+                cover = { x: x0, y: sy, w: x1 - x0, h: rect.y + rect.h - sy, gap: rect.gap, rim: rect.rim,
+                          more: rect.more + (stack.more || 0) };
             } else if (stack) {
                 const sx = rect.x + rect.w / 2 - stack.w / 2;
                 const sy = rect.y + rect.h + stack.gap;
                 const x0 = Math.min(rect.x, sx), x1 = Math.max(rect.x + rect.w, sx + stack.w);
-                cover = { x: x0, y: rect.y, w: x1 - x0, h: sy + stack.h - rect.y, gap: rect.gap, rim: rect.rim };
+                cover = { x: x0, y: rect.y, w: x1 - x0, h: sy + stack.h - rect.y, gap: rect.gap, rim: rect.rim,
+                          more: rect.more + (stack.more || 0) };
             }
             return { x: a.x, y: a.y, opts, rect, cover };
         };
@@ -1640,9 +1793,20 @@ Object.assign(CanvasRenderer.prototype, {
     // more than one pass (each member's own, the cross-member overlay),
     // and a pass after the first leans to the side the first one took
     // where its own heads fit there as well as anywhere else.
+    //
+    // ONE LOOK PER SCREEN (owner, 2026-12-16: a cable's length over its
+    // connector, on two lines, wherever it can be). Two lines are taller:
+    // between the discs of a top row and the screen's edge they may not fit
+    // where one line does. Where that is so for half the cables or more,
+    // and on one line every head fits its ruled side, the whole screen's
+    // cables go on one line there rather than all leave that side. Where it
+    // is only a few, the two lines stay and the side is picked as above.
+    // `one` asks for one line outright (_solveTags).
     // Returns [{ tag, pill }] per head - each a placement for
-    // drawCableTag, or null - and pushes every pill onto `taken`.
-    placeTagHeads(heads, labelSize, bounds, discs, taken, memoKey) {
+    // drawCableTag, or null - and pushes every pill onto `taken`; `side` on
+    // the returned list is the plan drawn, { ruled side: side hung on },
+    // and `one` says the cables are on one line.
+    placeTagHeads(heads, labelSize, bounds, discs, taken, memoKey, one = false) {
         if (!heads || !heads.length) return [];
         const other = (s) => (s === 'below' ? 'above' : 'below');
         const classes = [...new Set(heads.map(h => h.prefer))];
@@ -1671,7 +1835,8 @@ Object.assign(CanvasRenderer.prototype, {
                     // under this one is reserved with it (_stackReserve)
                     const stack = h.nfer ? this._stackReserve(h.nfer, labelSize) : null;
                     tag = place.call(this, h.text, h.own.x, h.own.y, h.own.r, labelSize,
-                                     bounds, discs, h.own, placed, { prefer: side, stack, run: h.run, line: h.line, segs: h.segs });
+                                     bounds, discs, h.own, placed, { prefer: side, stack, run: h.run, line: h.line, segs: h.segs,
+                                                                     ...(plan.one ? { wrap: false } : {}) });
                     placed.push(tag.rect);
                     clear = !!tag.clear && tag.opts.side === side;
                 }
@@ -1688,19 +1853,420 @@ Object.assign(CanvasRenderer.prototype, {
             });
             return { out, fits };
         };
-        let best = plans[0], bestFits = -1;
-        for (const plan of plans) {
-            const fits = layOut(plan, this._placeCableTag, taken.slice()).fits;
+        const fitsOn = (plan) => layOut(plan, this._placeCableTag, taken.slice()).fits;
+        const cables = heads.filter(h => this._cableTagParts(h.text || '')).length;
+        let best = null, bestFits = -1;
+        for (const plan of plans.map(p => ({ ...p, one }))) {
+            const fits = fitsOn(plan);
             if (fits > bestFits) { best = plan; bestFits = fits; }
             if (fits === heads.length) break;
+            // the ruled side first: on one line, where two are too tall
+            if (plan.flips || one || !cables) continue;
+            if ((heads.length - fits) * 2 >= cables || (memo && memo.one)) {
+                const low = { ...plan, one: true };
+                if (fitsOn(low) === heads.length) { best = low; break; }
+            }
         }
         if (memoKey && this._tagSideMemo) {
-            const kept = Object.assign({}, best.side, memo || {});
+            const kept = Object.assign({ one: best.one }, best.side, memo || {});
             this._tagSideMemo.set(memoKey, kept);
         }
         const out = layOut(best, this.placeCableTag, taken).out;
         this._lonePillsBesideTheOthers(heads, out, labelSize, bounds, discs, taken);
+        out.side = best.side;
+        out.one = best.one;
         return out;
+    },
+
+    // NO PILL OVER A PILL OR A DISC (owner, 2026-12-15: "cable tags are on
+    // top of each other ... remember we can wrap text"). placeTagHeads
+    // places the heads one after the other, each clear of the ones before
+    // it, and takes the least bad spot where none is clear: on a wall of
+    // 2fers run down column pairs, the last circuit a single column, the
+    // lone "25' TRUE1" is wider than its column and lay over the end of the
+    // "2fer" next door. So what it placed is looked over once the whole
+    // pass is down, and where a pill covers another pill, a label disc or
+    // a jump's tag, hangs past the screen, or pushed a 2fer pill off its
+    // disc to the far side of its cable tag, the heads that could get in
+    // each other's way are laid out again together. In this order of
+    // preference:
+    //   1. a pill stays exactly where it is;
+    //   2. a splitter pill goes on two lines at its joint ("2fer" over
+    //      "OVER");
+    //   3. a head hangs on the other side of its disc;
+    //   4. or beside it;
+    //   5. or its cable tag stands a row further off its disc, on its own
+    //      side (columns narrower than a tag);
+    //   6. or its cable tag goes on one line: a screen's tags look the same
+    //      wherever they can (owner, 2026-12-16), so this is the last thing
+    //      tried, for a place two lines are too tall for.
+    // Of two heads the later one gives way.
+    // A pass where nothing is covered comes back untouched.
+    //
+    // `job`: { layer, heads, placed (placeTagHeads'), labelSize, bounds,
+    // discs, fixed (pills that cannot move: the jump tags), badges (the
+    // data map's port loads, [{ badge, own, rect }]) }, all in the pass's
+    // upright frame (_tagFrame); on the power map also { runs (the run lines
+    // it drew, in the screen's own frame), lineW, F (that frame) }, for the
+    // box tags (_boxPowerInk). `placed` and `badges` are updated in place.
+    _clearTags(job) {
+        if (this._tagJobs) {            // a dry pass (_planGroupTags)
+            this._tagJobs.push(job);
+            return;
+        }
+        // a group with runs across its members is laid out whole
+        const plan = this._groupTagPlan
+            && this._groupTagPlan.get(`${job.layer.id}|${this._crossMemberPass ? 1 : 0}`);
+        const old = !!(this._groupTagKept && this._groupTagKept.old);
+        const known = !!plan && (old ? plan.key === this._tagJobKey(job)
+            : plan.placed.length === job.placed.length && plan.badges.length === job.badges.length);
+        // the plan is from before an edit: planned afresh for the next frame
+        if (old && !known && (plan || this._crossMemberPass) && !this._groupTagAgain) {
+            this._groupTagAgain = requestAnimationFrame(() => {
+                this._groupTagAgain = this._groupTagKept = null;
+                if (!this.exportMode) this.render();
+            });
+        }
+        const done = known ? plan : this._solveTags([job])[0];
+        if (!done) return;
+        done.placed.forEach((p, i) => { job.placed[i] = p; });
+        done.badges.forEach((b, i) => { job.badges[i].rect = b; });
+    },
+
+    // Every place one head's pills may take: its side first, then the other
+    // side of the disc, then beside it, then its cable tag a row further
+    // out (the splitter pill never leaves the disc), each with its tags'
+    // own lines and the other way. `cost` orders them (_clearTags); `home`
+    // is the side its screen's heads hang on. A place that stands against
+    // its own disc or along its own run (`clear` false) comes after every
+    // clear one.
+    _tagSpots(head, home, job) {
+        const { labelSize, bounds, discs } = job;
+        const count = (t, wrap) => this.cableTagLayout(t, labelSize, wrap).lines.length;
+        const ways = (t, wrap) => (t && count(t) !== count(t, wrap) ? [undefined, wrap] : [undefined]);
+        // (the cables' other look: one line, or two on a screen of one)
+        const odd = (wrap) => (head.text && count(head.text) !== count(head.text, false) && (wrap === false) !== !!job.placed.one ? 20000 : 0);
+        const other = home === 'above' ? 'below' : 'above';
+        const w = this.cableTagWidth(head.text || head.nfer, labelSize);
+        const left = head.own.x + head.own.r + w > bounds.right && head.own.x - head.own.r - w >= bounds.left;
+        const spots = [];
+        const add = (tag, pill, beside, cost) => spots.push({ tag, pill, beside,
+            rects: [tag, pill].filter(Boolean).map(p => p.rect),
+            cost: cost + ((tag || pill).clear ? 0 : 40000) + (this._pillOffDisc({ tag, pill }) ? 500 : 0) });
+        // (a pill beside its disc keeps off its own run's line where it can,
+        // and stands on it before it stands on another pill)
+        const sides = [home, other, ...(left ? ['left', 'right'] : ['right', 'left'])];
+        sides.push(sides[2], sides[3]);
+        sides.forEach((only, i) => {
+            for (const tagWrap of ways(head.text, false)) {
+                for (const pillWrap of ways(head.nfer, true)) {
+                    const at = { prefer: only, only, ...(i < 4 ? { run: head.run, line: head.line, segs: head.segs } : {}) };
+                    const put = (text, wrap, stack) => this._placeCableTag(text, head.own.x, head.own.y, head.own.r,
+                        labelSize, bounds, discs, head.own, [], { ...at, wrap, stack });
+                    const cost = odd(tagWrap) + (pillWrap ? 1.5 : 0);
+                    const under = head.nfer ? this._stackReserve(head.nfer, labelSize, pillWrap) : null;
+                    const tag = head.text ? put(head.text, tagWrap, under) : null;
+                    const pill = !head.nfer ? null : tag
+                        ? this.placeStackedTag(head.nfer, tag.rect, labelSize, bounds, discs, head.own, [tag.rect], pillWrap)
+                        : put(head.nfer, pillWrap, null);
+                    add(tag, pill, i > 1, i * 1000 + cost);
+                    if (!tag || i > 1) continue;
+                    for (const row of ways(head.text, false)) {
+                        const past = this._stackReserve(head.text, labelSize, row);
+                        add(put(head.text, tagWrap, { w: 0, h: past.h + (under ? under.gap + under.h : 0), gap: past.gap,
+                                                      more: past.more + (under ? under.more : 0) }),
+                            head.nfer ? put(head.nfer, pillWrap, null) : null, false, 8000 + i * 1000 + (row === false ? 0 : 100) + cost);
+                    }
+                }
+            }
+        });
+        return spots;
+    },
+
+    // A head's splitter pill on the far side of its cable tag: the place
+    // next to its disc was taken (it stands there in every other head of
+    // the screen; the owner, 2026-11-03).
+    _pillOffDisc({ tag, pill }) {
+        if (!tag || !pill) return false;
+        return (tag.opts.side === 'below' && pill.rect.y > tag.rect.y)
+            || (tag.opts.side === 'above' && pill.rect.y < tag.rect.y);
+    },
+
+    // Lays the pills of `jobs` (_clearTags; more than one is a group's
+    // passes, each with its `page`: its frame carried onto the page) out
+    // together. Returns one { placed, badges } per job, or null for a job
+    // none of whose pills moved.
+    _solveTags(jobs) {
+        const HAIR = 0.5;                       // a touch is not a cover
+        const overlap = (a, b, by) => {
+            const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) + 2 * by;
+            const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) + 2 * by;
+            return w > 0 && h > 0 ? w * h : 0;
+        };
+        // what two pills cost together: the area one covers of the other
+        // and, far less, standing closer than their rims allow (`room`)
+        const covers = (a, b, room) => overlap(a, b, -HAIR / 2) * 1000 + (room ? overlap(a, b, room / 2) : 0);
+        const onDisc = (r, d, room) => {
+            const qx = Math.max(r.x, Math.min(d.x, r.x + r.w)), qy = Math.max(r.y, Math.min(d.y, r.y + r.h));
+            const meets = (k) => k > 0 && (qx - d.x) ** 2 + (qy - d.y) ** 2 < k * k;
+            const box = { x: d.x - d.r, y: d.y - d.r, w: 2 * d.r, h: 2 * d.r };
+            return (meets(d.r - HAIR) ? Math.max(1, overlap(r, box, 0)) * 1000 : 0)
+                + (room && meets(d.r + room) ? overlap(r, box, room) : 0);
+        };
+        const pages = jobs.map(job => job.page || (r => r));
+        const discs = jobs.flatMap((job, j) => job.discs.map(d => {
+            const b = pages[j]({ x: d.x - d.r, y: d.y - d.r, w: 2 * d.r, h: 2 * d.r });
+            return { x: b.x + b.w / 2, y: b.y + b.h / 2, r: d.r };
+        }));
+        const fixed = jobs.flatMap((job, j) => job.fixed.map(pages[j]));
+        const spot = (j, s, room) => {
+            const { bounds } = jobs[j];
+            const out = s.rects.some(r => r.x < bounds.left - HAIR || r.y < bounds.top - HAIR
+                || r.x + r.w > bounds.right + HAIR || r.y + r.h > bounds.bottom + HAIR);
+            const rects = s.rects.map(pages[j]);
+            let bad = rects.length > 1 ? covers(rects[0], rects[1], 0) : 0;
+            for (const r of rects) {
+                for (const d of discs) bad += onDisc(r, d, room);
+                for (const f of fixed) bad += covers(r, f, room);
+            }
+            return { ...s, rects, out, bad, cost: s.cost + (out ? 1e6 : 0) };
+        };
+        // every head's pills, and every badge, as they stand
+        const items = [];
+        jobs.forEach((job, j) => {
+            const room = Math.max(1, Math.max(8, job.labelSize * 0.85) * 0.1) + 1;
+            job.heads.forEach((head, i) => {
+                const p = job.placed[i];
+                const rects = [p.tag, p.pill].filter(Boolean).map(q => q.rect);
+                items.push({ j, i, head, room, spots: [spot(j, { ...p, rects, cost: this._pillOffDisc(p) ? 500 : 0 }, 0)] });
+            });
+            job.badges.forEach((b, i) => {
+                items.push({ j, i, badge: b, room: b.badge.gap, spots: [spot(j, { badge: b.rect, rects: [b.rect], cost: 0 }, 0)] });
+            });
+        });
+        const both = (a, b, room) => {
+            let bad = 0;
+            for (const p of a.rects) for (const q of b.rects) bad += covers(p, q, room);
+            return bad;
+        };
+        const wrong = new Set(items.filter(it => it.spots[0].bad > 0 || it.spots[0].cost > 0));
+        for (let a = 0; a < items.length; a++) {
+            for (let b = a + 1; b < items.length; b++) {
+                if (both(items[a].spots[0], items[b].spots[0], 0) > 0) { wrong.add(items[a]); wrong.add(items[b]); }
+            }
+        }
+        if (!wrong.size) return jobs.map(() => null);
+        // the same picture as a moment ago is not worked out again
+        const key = jobs.map((job, j) => this._tagJobKey(job) + JSON.stringify(pages[j]({ x: 0, y: 0, w: 1, h: 2 }))).join();
+        const memo = this._tagMemo || (this._tagMemo = new Map());
+        if (memo.has(key)) return memo.get(key);
+
+        for (const it of items) {
+            const job = jobs[it.j];
+            const spots = it.head
+                ? this._tagSpots(it.head, (job.placed.side || {})[it.head.prefer] || it.head.prefer, job)
+                : Object.values(this._portLoadSpots(it.badge.badge, it.badge.own, job.bounds))
+                    .map((at, i) => ({ badge: at(), cost: 10 + i, beside: i > 1 })).map(s => ({ ...s, rects: [s.badge] }));
+            // (of two heads the later one wraps)
+            const late = 1 + (items.length - it.i) * 1e-4;
+            it.spots.push(...spots.map(s => spot(it.j, { ...s, cost: s.cost * late + 1e-3 }, it.room))
+                .filter(s => !(s.beside && s.out)));
+            const all = it.spots.flatMap(s => s.rects);
+            const x = Math.min(...all.map(r => r.x)) - it.room, y = Math.min(...all.map(r => r.y)) - it.room;
+            it.hull = { x, y, w: Math.max(...all.map(r => r.x + r.w)) + it.room - x,
+                        h: Math.max(...all.map(r => r.y + r.h)) + it.room - y };
+        }
+        // who can get in whose way: those are laid out, the rest stay
+        const near = new Map(items.map(it => [it, items.filter(o => o !== it && overlap(it.hull, o.hull, 0) > 0)]));
+        const live = new Set(wrong);
+        for (const it of live) near.get(it).forEach(o => live.add(o));
+        // One after the other along the row, keeping the best way to reach
+        // every arrangement of the pills somebody still to come can touch:
+        // exact while those are few, the KEEP best of them where not.
+        const KEEP = 120;
+        const mid = (it, k) => it.hull[k] + it.hull[k === 'x' ? 'w' : 'h'] / 2;
+        const spread = (k) => {
+            const at = [...live].map(it => mid(it, k));
+            return Math.max(...at) - Math.min(...at);
+        };
+        const [u, v] = spread('x') >= spread('y') ? ['x', 'y'] : ['y', 'x'];
+        const row = [...live].sort((a, b) => mid(a, u) - mid(b, u) || mid(a, v) - mid(b, v));
+        const order = new Map(row.map((it, i) => [it, i]));
+        const last = row.map((it, i) => Math.max(i, ...near.get(it).map(o => order.get(o))));
+        const pairs = new Map();
+        const pair = (a, s, b, t) => {
+            const k = ((a * 4096 + b) * 64 + s) * 64 + t;
+            let bad = pairs.get(k);
+            if (bad === undefined) {
+                // (two that both stay are judged as they were drawn)
+                const room = s || t ? Math.max(row[a].room, row[b].room) : 0;
+                pairs.set(k, bad = both(row[a].spots[s], row[b].spots[t], room));
+            }
+            return bad;
+        };
+        const ahead = (a, b) => (a.bad < b.bad - 1e-6 ? -1 : a.bad > b.bad + 1e-6 ? 1 : a.cost - b.cost);
+        let states = [{ bad: 0, cost: 0, open: [], picks: null }];
+        row.forEach((it, t) => {
+            const next = new Map();
+            const mine = new Set(near.get(it).map(o => order.get(o)));
+            for (const st of states) {
+                it.spots.forEach((s, n) => {
+                    let bad = st.bad + s.bad;
+                    for (const [o, k] of st.open) if (mine.has(o)) bad += pair(o, k, t, n);
+                    const to = { bad, cost: st.cost + s.cost, open: [...st.open, [t, n]].filter(([o]) => last[o] > t),
+                                 picks: { n, prev: st.picks } };
+                    const id = to.open.join('|');
+                    const had = next.get(id);
+                    if (!had || ahead(to, had) < -1e-9) next.set(id, to);
+                });
+            }
+            states = [...next.values()];
+            if (states.length > KEEP) states = states.sort(ahead).slice(0, KEEP);
+        });
+        const best = states.reduce((a, b) => (ahead(b, a) < -1e-9 ? b : a));
+        const out = jobs.map(job => ({ placed: job.placed.slice(), badges: job.badges.map(b => b.rect), moved: false }));
+        for (let t = row.length - 1, p = best.picks; p; t--, p = p.prev) {
+            if (!p.n) continue;
+            const it = row[t], s = it.spots[p.n], to = out[it.j];
+            to.moved = true;
+            if (it.head) to.placed[it.i] = { tag: s.tag, pill: s.pill };
+            else to.badges[it.i] = s.badge;
+        }
+        let done = out.map(o => (o.moved ? o : null));
+        done.bad = best.bad;
+        // Some cables on one line and some on two: all on one, where that
+        // covers no more.
+        const count = (job, h, wrap) => this.cableTagLayout(h.text, job.labelSize, wrap).lines.length;
+        const lines = (list) => new Set(list.flatMap((o, j) => jobs[j].heads
+            .map((h, i) => (h.text && count(jobs[j], h) !== count(jobs[j], h, false) ? o.placed[i].tag.rect.layout.lines.length : 0)))
+            .filter(Boolean));
+        if (!jobs.some(job => job.placed.one) && lines(out).has(1)) {
+            const low = jobs.map(job => ({ ...job, placed: this.placeTagHeads(job.heads, job.labelSize, job.bounds, job.discs,
+                job.fixed.slice(), null, true) }));
+            const got = this._solveTags(low);
+            const all = low.map((job, j) => got[j] || { placed: job.placed, badges: job.badges.map(b => b.rect) });
+            if (lines(all).size === 1 && (got.bad || 0) <= best.bad + 1e-6) {
+                done = all;
+                done.bad = got.bad || 0;
+            }
+        }
+        if (memo.size > 60) memo.clear();
+        memo.set(key, done);
+        return done;
+    },
+
+    // Everything a power pass's tag places are worked out from (its heads,
+    // discs, the jump tags already down, its runs, the frame it draws in,
+    // the side its group's earlier passes took and the group's own plan),
+    // as a string: the key the plan memo keeps them under.
+    _tagPlaceKey(layer, heads, labelSize, bounds, discs, taken, runs, lineW, sideKey) {
+        const group = this._groupTagPlan
+            && this._groupTagPlan.get(`${layer.id}|${this._crossMemberPass ? 1 : 0}`);
+        return JSON.stringify([layer.id, this._crossMemberPass ? 1 : 0, labelSize, bounds, discs, taken,
+            runs, lineW, this._mirror ? 1 : 0, this._layerRotating ? this._activeRotationRad || 0 : 0,
+            this._keepTextUpright ? 1 : 0, sideKey, sideKey && this._tagSideMemo ? this._tagSideMemo.get(sideKey) || null : null,
+            group ? group.key : null,
+            heads.map(h => [h.text, h.nfer, h.own, h.prefer, h.run, h.line, h.segs])]);
+    },
+
+    // Everything a job's layout is worked out from, as a string.
+    _tagJobKey(job) {
+        return JSON.stringify([projectFontFamily(), job.labelSize, job.bounds, job.discs, job.fixed, job.placed.side, job.placed.one,
+            job.heads.map((h, i) => [h.text, h.nfer, h.own, h.prefer, h.run, h.line, h.segs,
+                [job.placed[i].tag, job.placed[i].pill].map(p => p && [p.rect.x, p.rect.y])]),
+            job.badges.map(b => [b.own, b.rect]), job.runs]);
+    },
+
+    // A grouped wall's circuits are drawn in more than one pass: each
+    // member's own, then the ones that run from one member to the next
+    // (_renderCrossMemberPaths). Each pass knew only its own pills, so a
+    // crossing circuit's tags could land on those of the circuit beside
+    // it. Before the frame's writing is drawn, every group with such a run
+    // is gone through once on a renderer of its own that paints nothing,
+    // its passes' pills are laid out together, on the page, and each pass
+    // then draws its share (_clearTags). The plan is kept from frame to
+    // frame while the canvas is panned and zoomed: a pass that finds its
+    // pills no longer as they were planned asks for a new one. A file, a
+    // page and anything read off the map are always planned afresh. With a
+    // breakout box at the end of a run on the map every screen is gone
+    // through, grouped or not: its tag stands on the wall, clear of what is
+    // planned here (_boxPowerOnPanels).
+    _planGroupTags(layers) {
+        const boxes = this.viewMode === 'power' && !this.boxPowerOff && window.app && window.app.project && window.app.project.boxPower;
+        const every = !!boxes && Object.values(boxes).some(r => r && r.at && r.at.kind === 'end');
+        const kept = this._groupTagKept;
+        this._groupTagKept = null;
+        const live = !this.exportMode && !this.labelProbe;
+        if (live && kept && kept.view === this.viewMode && kept.every === every) {
+            this._groupTagKept = { ...kept, old: true };
+            this._groupTagPlan = kept.plan;
+            return;
+        }
+        this._groupTagPlan = null;
+        const groups = new Map();
+        for (const l of layers || []) {
+            if (!l || l.visible === false || (l.type || 'screen') !== 'screen' || (!l.group_id && !every)) continue;
+            const key = l.group_id ? `${l.group_id}|${this._effectiveLayerCanvasId(l)}` : `|${l.id}`;
+            if (!groups.has(key)) groups.set(key, []);
+            groups.get(key).push(l);
+        }
+        for (const members of groups.values()) {
+            if (members.length < 2 && !every) continue;
+            const jobs = this._groupTagJobs(members);
+            if (!every && (!jobs.some(job => job.cross) || jobs.length < 2)) continue;
+            this._solveTags(jobs).forEach((done, i) => {
+                const job = jobs[i];
+                if (!this._groupTagPlan) this._groupTagPlan = new Map();
+                this._groupTagPlan.set(`${job.layer.id}|${job.cross ? 1 : 0}`,
+                                       { key: this._tagJobKey(job), job, ...(done || { placed: job.placed, badges: job.badges.map(b => b.rect) }) });
+            });
+        }
+        if (live && groups.size) this._groupTagKept = { view: this.viewMode, every, plan: this._groupTagPlan };
+    },
+
+    // The tag jobs (_clearTags) of one group's passes, each with its frame
+    // carried onto the page: the passes themselves, run on a copy of this
+    // renderer with a canvas of its own, so nothing is painted, noted or
+    // remembered.
+    _groupTagJobs(members) {
+        const dry = Object.create(Object.getPrototypeOf(this));
+        Object.keys(this).forEach(k => { if (typeof this[k] !== 'function') dry[k] = this[k]; });
+        const c = document.createElement('canvas');
+        c.width = 1;
+        c.height = 1;
+        const jobs = [];
+        const canvases = (window.app && window.app.project && window.app.project.canvases) || [];
+        const cid = this._effectiveLayerCanvasId(members[0]);
+        const canvas = canvases.find(x => x && x.id === cid) || null;
+        const mirror = !!(canvas && this._isCanvasMirrored(canvas));
+        Object.assign(dry, { canvas: c, ctx: c.getContext('2d'), labelProbe: null, _labelProbeRadii: null, _rlFrame: null,
+                             _tagSideMemo: new Map(), _crossMemberOwners: [], _crossMemberPass: false, _tagJobs: jobs,
+                             _activeRenderCanvas: canvas, _mirror: mirror });
+        // `frame`: a member's own (its turn, its Show Look offset); none in
+        // the pass over the members, whose points carry both already
+        const run = (layer, frame) => {
+            const turned = !!(frame && frame.rot);
+            Object.assign(dry, { _layerRotating: turned, _keepTextUpright: turned && this._layerLabelsUpright(layer),
+                                 _activeRotationRad: turned ? frame.deg * Math.PI / 180 : 0 });
+            const from = jobs.length;
+            if (this.viewMode === 'power') dry.renderPowerArrows(layer);
+            else dry.renderDataFlowArrows(layer);
+            const F = dry._tagFrame();
+            const at = (x, y) => {
+                const p = F.fromU(x, y);
+                const q = frame ? this._drawnPoint(frame, p.x, p.y) : p;
+                return { x: (mirror ? -1 : 1) * (q.x + (frame ? frame.off.dx : 0)), y: q.y + (frame ? frame.off.dy : 0) };
+            };
+            jobs.slice(from).forEach(job => Object.assign(job, { cross: !frame, page: (r) => {
+                const a = at(r.x, r.y), b = at(r.x + r.w, r.y + r.h);
+                return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
+            } }));
+        };
+        members.forEach(layer => run(layer, this._layerDrawFrame(layer)));
+        const owners = dry._crossMemberOwners;
+        Object.assign(dry, { _crossMemberPass: true, _crossMemberOwners: [] });
+        owners.forEach(layer => { if (layer && layer.visible) run(layer, null); });
+        return jobs;
     },
 
     // A 2fer / 3fer pill with no length tag over it sits where the
@@ -1752,10 +2318,10 @@ Object.assign(CanvasRenderer.prototype, {
     // between the RIMS: each pill's rim is stroked half outside its rect,
     // and a gap of the hair alone left the two rims touching, a 2fer
     // reading as printed into its TRUE1 (QA 1.6.0).
-    _stackReserve(text, labelSize) {
-        const tag = this.cableTagLayout(text, labelSize);
+    _stackReserve(text, labelSize, wrap) {
+        const tag = this.cableTagLayout(text, labelSize, wrap);
         const rims = this._tagRim(tag);
-        return { w: tag.width, h: tag.height, gap: Math.max(1, labelSize * 0.08) + rims };
+        return { w: tag.width, h: tag.height, gap: Math.max(1, labelSize * 0.08) + rims, more: this._tagMore(tag) };
     },
 
     // What a pill at a candidate rect would cover, as a function of the
@@ -1766,7 +2332,8 @@ Object.assign(CanvasRenderer.prototype, {
     // are judged alike. `withOwn` (the run-side placement, both maps)
     // counts the own disc too - a pill never meets the disc it hangs off
     // unless the screen's edge slid it there - and holds the pill half its
-    // height off the other discs above and under it. Off its OWN disc it
+    // height, as on one line (`rc.more`), off the other discs above and
+    // under it. Off its OWN disc it
     // is held the lesser of that and the stand-off cableTagRect gave it
     // (`rc.gap`): a pill where cableTagRect hung it is clear, one the
     // screen's edge slid in toward its disc is not - a head on the top
@@ -1797,14 +2364,15 @@ Object.assign(CanvasRenderer.prototype, {
             // keeps from the disc it hangs off (cableTagRect), so a tag
             // hung over its disc never jams against the disc of the circuit
             // a cabinet up the column.
-            const m = withOwn ? rc.h / 2 : 0;
+            const tall = rc.h - (rc.more || 0);
+            const m = withOwn ? tall / 2 : 0;
             const probe = m ? { x: rc.x, y: rc.y - m, w: rc.w, h: rc.h + 2 * m } : rc;
             for (const d of others) {
                 if (!meets(probe, d)) continue;
                 c += overlaps(probe, { x: d.x - d.r, y: d.y - d.r, w: d.r * 2, h: d.r * 2 });
             }
             if (withOwn && own) {
-                const mo = Math.min(rc.h / 2, rc.gap || 0);
+                const mo = Math.min(tall / 2, rc.gap || 0);
                 const near = mo ? { x: rc.x, y: rc.y - mo, w: rc.w, h: rc.h + 2 * mo } : rc;
                 if (meets(near, own)) {
                     c += overlaps(near, { x: own.x - own.r, y: own.y - own.r, w: own.r * 2, h: own.r * 2 });
@@ -1833,15 +2401,16 @@ Object.assign(CanvasRenderer.prototype, {
     // A base hung UNDER its disc (base.side 'below') was pushed down by
     // placeCableTag to leave the slot between it and the disc: the pill
     // tries that slot (over the base) first, so the splitter pill sits
-    // next to the disc there too.
-    placeStackedTag(text, base, labelSize, bounds, discs, own, taken) {
-        const tag = this.cableTagLayout(text, labelSize);
-        const gap = this._stackReserve(text, labelSize).gap;
+    // next to the disc there too. `wrap`: its lines (cableTagLayout).
+    placeStackedTag(text, base, labelSize, bounds, discs, own, taken, wrap) {
+        const tag = this.cableTagLayout(text, labelSize, wrap);
+        const gap = this._stackReserve(text, labelSize, wrap).gap;
         const left = base.x + base.w / 2 - tag.width / 2;
         const candidate = (top) => {
-            const rect = { x: left, y: top, w: tag.width, h: tag.height, rim: this._tagRim(tag) / 2 };
+            const rect = { x: left, y: top, w: tag.width, h: tag.height, rim: this._tagRim(tag) / 2,
+                           more: this._tagMore(tag) };
             return { x: rect.x - labelSize * 0.25, y: rect.y + rect.h / 2,
-                     opts: { side: 'right' }, rect };
+                     opts: wrap === undefined ? { side: 'right' } : { side: 'right', wrap }, rect };
         };
         const cost = this._tagCover(bounds, discs, own, taken, true);
         const below = candidate(base.y + base.h + gap);
@@ -1979,7 +2548,8 @@ Object.assign(CanvasRenderer.prototype, {
         // _bwTagsOnTop: "all the cable tags are covered", 2026-12-02)
         this._noteLabelBox(kind || 'tag', text, left, y - pillH / 2, pillW, pillH,
                            { rim: this._tagRim(tag) / 2,
-                             pill: { h: pillH, lines: tag.lines.slice(), size, padX, lineHeight: tag.lineHeight,
+                             pill: { h: pillH, lines: tag.lines.slice(), centered: tag.centered,
+                                     size, padX, lineHeight: tag.lineHeight,
                                      corner, rimW: this._tagRim(tag), fill: c.fill, rimColor: c.rim, ink: c.ink,
                                      // the side of its label it hangs on, how far off,
                                      // and the label's edge it hangs from (x, y as
@@ -2006,61 +2576,101 @@ Object.assign(CanvasRenderer.prototype, {
         this.ctx.strokeStyle = c.rim;
         this.ctx.stroke();
         this.ctx.fillStyle = c.ink;
-        this.ctx.textAlign = 'left';
+        // (a cable's two lines, two lines broken at the tag's joint and
+        // every line of a circuit's own pill are centered in the pill)
+        const textX = tag.centered ? left + pillW / 2 : left + padX;
+        this.ctx.textAlign = tag.centered ? 'center' : 'left';
         this.ctx.textBaseline = 'middle';
         if (turned) {
             const n = tag.lines.length;
             for (let i = 0; i < n; i++) {
-                this.ctx.fillText(tag.lines[i], left + padX, y + (i - (n - 1) / 2) * lineHeight);
+                this.ctx.fillText(tag.lines[i], textX, y + (i - (n - 1) / 2) * lineHeight);
             }
         } else {
-            // One line is _fillText, the same call as before the wrap; a
-            // stack is left-aligned at the pill's text edge, centered on y.
-            this._fillWrappedLabel(tag.lines, left + padX, y, size, lineHeight);
+            // One line is _fillText, the same call as before the wrap; any
+            // other stack is left-aligned at the pill's text edge, centered
+            // on y.
+            this._fillWrappedLabel(tag.lines, textX, y, size, lineHeight);
         }
         this.ctx.restore();
     },
 
-    // POWERED BREAKOUT BOXES (owner, 2026-11-18): each box a pill with its
-    // name just OUTSIDE the screen's edge nearest the cabinet it is fed at
-    // - the circuit's first cabinet for the start, its run's last for the
-    // end - with a line in the circuit's color from that cabinet; its daisy
-    // chain runs on along the edge, box to box, a dashed TRUE1 line between
-    // each (gold where the chain is past the thru's rating). A box fed
-    // straight off a distro sits over the top of the first screen its ports
-    // feed, its outlet in the pill. Each pill drawn on the working canvas is
-    // noted with its frame for the right-click.
+    // POWERED BREAKOUT BOXES (owner, 2026-11-18; 2026-12-16). Each box is a
+    // tag with its name:
+    //   * at the END of a run, ON the panel whose power out it takes, the
+    //     run's last one ("on top of the port too to be more obvious where
+    //     it goes"), in as many lines as keep it in that panel's column
+    //     (_boxPowerOnPanels). Boxes chained off it stand outside the wall,
+    //     on a line from it. Where the panel has no clear room the tag goes
+    //     outside too, on its own line.
+    //   * at the START of a circuit, just outside the edge nearest the
+    //     circuit's first cabinet, on a line in the circuit's color.
+    //   * on a FREE CIRCUIT of a distro, over the edge of the first screen
+    //     its ports feed: its name over its circuit as a disc reads it
+    //     ("XD USR A" / "VX3-2"), a chained one its name over the box it is
+    //     fed from ("XD USR C" / "from A"), side by side with a short line
+    //     between. The first of a chain has a line down to the wall's edge,
+    //     where a line runs along the edge over what it sends data to
+    //     (_boxPowerRow).
+    // Each tag drawn on the working canvas is noted with its frame for the
+    // right-click.
     //
     // ONE LAYOUT FOR THE WHOLE FRAME (owner, 2026-12-15: side by side walls
     // covered each other's tags). _planBoxPower lays every tag out before
     // the label pass, in PAGE coordinates (the workspace, screens where
     // they are drawn), against every screen's cabinets, every screen name
     // and multi band, and each other, whichever screen or canvas they
-    // belong to. Both passes draw from that one plan: the feeds first
-    // ('feeds'), under every circuit and disc, so a disc covers the line's
-    // end and no line is drawn over a disc's label; the pills and the links
+    // belong to. Both passes draw from that one plan: the lines first
+    // ('feeds'), under every circuit and disc, so a disc covers a line's
+    // end and no line is drawn over a disc's label; the tags and the links
     // between them after the writing ('boxes').
     //
-    // How a tag finds its place:
+    // How a tag outside the walls finds its place:
     //   * A fed tag goes straight out from its cabinet, its first pill over
     //     the line, as close to the wall as it can. Where a row is taken it
     //     goes one row further out, never far along. Tags are placed from
     //     the far end of an edge back, and none ever stands in the way of a
     //     feed line still to come, so the lines run clear of other tags.
-    //   * A tag off a distro takes the first free place along its screen's
-    //     top edge, then the next row out (or another edge, where a wall
-    //     stands on top).
-    //   * A chain longer than its screen's edge folds back on itself, a row
-    //     further out, and stays one block.
+    //   * The tags off free circuits share one row along their screen's top
+    //     edge, each chain near what its first box feeds (another edge,
+    //     where a wall stands on top); only where one row cannot hold them
+    //     do some go a row further out. A box that feeds nothing here takes
+    //     the first free place.
+    //   * A box that feeds several screens standing side by side (owner,
+    //     2026-12-16) has the whole run of them for its row, and its line
+    //     runs over every one it feeds: screens of one canvas, in no group,
+    //     fed by a box on a free circuit, touching, their edges on one line
+    //     (_boxPowerRuns). The boxes of all of them share the one row. A
+    //     screen it feeds that stands apart, higher or lower has a line of
+    //     its own along the same edge.
+    //   * A chain longer than its edge folds back on itself, a row further
+    //     out, and stays one block.
     //   * Where nothing fits that way (cabinets far smaller than the
     //     lettering), a line may cross a tag; a tag never covers another or
     //     a cabinet.
+    // The cable to each box, a chained box's own link included, is on its
+    // tag where Show Cable Tags is on for the screen whose circuit it is on
+    // (the screen it is drawn by, off a distro): "10' TRUE1" (owner,
+    // 2026-12-15). Part of the pill's text, so it is measured, laid out and
+    // clicked with it. Where the cables push a tag at a circuit's start a
+    // row out, fold its chain or leave a line crossing a tag, the tags they
+    // are on are tried on two lines ("can wrap any of those tags if need
+    // be", same day), broken at a " · " joint, and stay so only where the
+    // layout ends up closer to the walls.
     // It depends on the show alone: not on the zoom, nor on what is
     // selected, nor on the order the boxes were powered in.
     //
     // `boxPowerOff`: a binder wiring sheet draws each box as a block of its
     // own. `boxPowerOnly` (a Set of layer ids): a member's own sheet draws
-    // that member's boxes and no peer's.
+    // that member's boxes and no peer's. `boxTagGap` (null, a number, or
+    // { top, bottom, left, right }, in the wall's own units): the room to
+    // leave between a wall and the tags outside it, where a sheet draws
+    // something of its own there (the column ruler); the tags' own small
+    // gap where it is less. `boxTagClear` ({ top: [[x1, x2], ...], ... }):
+    // the stretches along an edge no line down to the wall may pass
+    // through (the ruler's numbers), in the wall's units from the left (or
+    // top) corner, as drawn, of the wall the sheet is of: a group's whole
+    // wall on the group's sheet, one screen's on its own.
     _planBoxPower(layers, inFrame) {
         this._boxPowerPlan = null;
         const app = window.app;
@@ -2080,33 +2690,10 @@ Object.assign(CanvasRenderer.prototype, {
         }
         if (!items.length) return;
 
-        // Each screen's frame on the page: its turn, its Show Look offset,
-        // its canvas's mirror and place (render()'s _inLayerFrame).
         const frames = new Map();
         const frameOf = (l) => {
-            if (frames.has(l)) return frames.get(l);
-            const cid = this._effectiveLayerCanvasId(l);
-            const c = cid ? (app.project.canvases || []).find(x => x && x.id === cid) : null;
-            const { dx, dy } = this.getLayerRenderOffset(l);
-            const { wx, wy } = this._layerCanvasOffset(l);
-            const mirror = !!(c && this._isCanvasMirrored(c));
-            const axis = mirror ? ((this.isShowLookView() && c.show_raster_width) || c.raster_width || 0) : 0;
-            const turn = this._layerDrawFrame(l);
-            const at = (x, y) => {
-                const q = this._drawnPoint(turn, x, y);
-                return { x: wx + (mirror ? axis - (q.x + dx) : q.x + dx), y: wy + q.y + dy };
-            };
-            const rect = (b) => {
-                const a = at(b.x, b.y), z = at(b.x + b.width, b.y + b.height);
-                return { x: Math.min(a.x, z.x), y: Math.min(a.y, z.y), w: Math.abs(z.x - a.x), h: Math.abs(z.y - a.y) };
-            };
-            // the lettering turns with the screen only where its "Turn
-            // labels with the screen" checkbox is on
-            const turns = turn.rot && !this._layerLabelsUpright(l);
-            const f = { at, rect, mirror, wall: rect(this.getLayerBounds(l)), swap: turns && turn.swap,
-                        rot: turns ? (mirror ? -1 : 1) * turn.deg * Math.PI / 180 : 0 };
-            frames.set(l, f);
-            return f;
+            if (!frames.has(l)) frames.set(l, this._boxPageFrame(l));
+            return frames.get(l);
         };
         const walls = [...here.values()].map(l => frameOf(l).wall);
         const avoid = this._boxPowerAvoid([...here.values()], inFrame);
@@ -2130,26 +2717,68 @@ Object.assign(CanvasRenderer.prototype, {
             if (edge === 'left') return { x: w.x - s.o2, y: s.a1, w: out, h: along };
             return { x: w.x + w.w + s.o1, y: s.a1, w: out, h: along };
         };
+        const raised = this.boxTagGap;
+        const gapOf = (it, edge) => Math.max(it.size * BOX_TAG_GAP,
+            Number(raised && typeof raised === 'object' ? raised[edge] : raised) || 0);
 
         this.ctx.save();
         for (const it of items) {
             const { p, layer } = it;
             const f = it.f = frameOf(layer);
+            const together = (this.boxPowerOnly ? [] : this._groupDrawnMembers(layer)).filter(l => here.has(String(l.id)));
+            const ws = [layer, ...together].map(l => frameOf(l).wall);
+            it.corner = { x: Math.min(...ws.map(w => w.x)), y: Math.min(...ws.map(w => w.y)) };
             const size = it.size = Math.max(12, layer.powerLabelSize || 14);
             it.font = `bold ${size}px ${projectFontFamily()}`;
+            it.free = !p.layer;
+            it.step = size * (it.free ? 0.45 : 1.2);
             // a box at a circuit's start says how it is wired in: "on a
             // TRUE1 2fer" (2026-11-19, every box since 2026-11-20)
             it.wiring = p.layer && typeof app.boxPowerStartWiring === 'function' ? app.boxPowerStartWiring(p) : null;
             this.ctx.font = it.font;
-            it.pills = p.chain.map((e, i) => {
-                const text = app.boxPowerTitle(e.box)
-                    + (i === 0 && p.d ? ` · ${app.boxPowerWhereText(e)}` : '')
+            const cables = (p.layer || layer).showPowerCableTags === true;
+            const widthOf = (t) => this.ctx.measureText(t).width;
+            const boxed = (o, lines, pad, lead, tall) => {
+                const long = Math.max(...lines.map(widthOf)) + size * pad, high = size * (tall + lead * lines.length);
+                return { ...o, lines, lead, w: f.swap ? high : long, h: f.swap ? long : high };
+            };
+            const pillOf = (o, lines) => boxed(o, lines, 1.1, BOX_TAG_LEAD, 2 - BOX_TAG_LEAD);
+            const snug = (o, lines) => boxed({ ...o, text: lines.join(' · ') }, lines, 0.8, 1.12, 0.34);
+            const chain = p.chain.map((e, i) => {
+                const cable = cables ? app.boxPowerCable(e.box.id) : null;
+                const length = cable && (cable.ft != null || cable.bad) ? cable.text : '';
+                const say = (cable) => app.boxPowerTitle(e.box)
+                    + (cable ? ` · ${cable}` : '')
                     + (i === 0 && it.wiring ? ` · ${it.wiring.tag}` : '');
-                const long = this.ctx.measureText(text).width + size * 1.1, high = size * 2;
-                return { boxId: e.box.id, text, w: f.swap ? high : long, h: f.swap ? long : high };
+                // the snug tag's lines: the box, what feeds it, its cable
+                const name = [app.boxPowerTitle(e.box), i ? app.boxPowerFromText(p.chain[i - 1].box, e.box)
+                    : it.free ? app.boxPowerCircuitName(p.d, p.at) : ''].filter(Boolean);
+                return { boxId: e.box.id, text: say(length), length, bare: say(''), name };
             });
-            it.anchor = it.panel ? f.at(it.panel.x + it.panel.width / 2, it.panel.y + it.panel.height / 2) : null;
-            if (!it.anchor) continue;
+            const small = (with_) => chain.map(q => snug(q, with_ && q.length ? [...q.name, q.length] : q.name));
+            // the pills on one line, on two (only those with a cable), and
+            // as they would be with no cable on them
+            it.forms = it.free ? { one: small(true), two: small(true), bare: small(false) } : {
+                one: chain.map(q => pillOf(q, [q.text])),
+                two: chain.map(q => pillOf(q, (q.length && this._tagJoint(q.text, widthOf)) || [q.text])),
+                bare: chain.map(q => pillOf(q, [q.bare])),
+            };
+            it.pills = it.forms.one;
+            if (it.free) {
+                it.feeds = this._boxPowerFeeds(p.head.box, layer, here, frameOf);
+                continue;
+            }
+            it.anchor = f.at(it.panel.x + it.panel.width / 2, it.panel.y + it.panel.height / 2);
+            if (p.at.kind === 'end') {
+                // on its panel: the lines it may break in, and the boxes
+                // chained off it as a block of their own outside
+                const parts = app.boxPowerTitleParts(p.chain[0].box), cable = chain[0].length;
+                const split = cable ? this._cableTagParts(cable) || [cable] : [];
+                it.onPanel = [[chain[0].name[0]], parts].flatMap(t => (cable ? [[...t, cable], [...t, ...split]] : [t]))
+                    .filter((t, i, all) => all.findIndex(o => o.join('|') === t.join('|')) === i)
+                    .map(lines => ({ ...snug(chain[0], lines), text: chain[0].text }));
+                it.rest = { one: small(true).slice(1), two: small(true).slice(1), bare: small(false).slice(1) };
+            }
             // The edge it leaves by: the nearest, counting the walls the
             // line would have to run across to get clear.
             const w = f.wall, q = it.anchor;
@@ -2165,12 +2794,26 @@ Object.assign(CanvasRenderer.prototype, {
             it.edge = it.edges[0];
         }
         this.ctx.restore();
-        // Several tags fed at one cabinet (a one panel run's start and end)
-        // leave it side by side, not on one line.
+
+        this._boxPowerRuns(items.filter(it => it.free), here, frameOf, seen);
+        // the wall `it` is laid out along on `edge`: its screen's, or the
+        // run of screens its box feeds there; and what of it the box feeds
+        const wallOn = (it, edge) => (it.run && it.run[edge] ? it.run[edge].wall : it.f.wall);
+        const feedsOn = (it, edge) => (it.run && it.run[edge] ? it.run[edge].feeds : it.feeds);
         const idOf = (it) => String(it.p.head.box.id);
         const byId = (a, b) => idOf(a).localeCompare(idOf(b), undefined, { numeric: true });
+        this._boxPowerOnPanels(items.filter(it => it.onPanel).sort(byId), frameOf, avoid);
+        // what is laid out round the walls: a box on its panel is down, the
+        // boxes chained off it are a block of their own
+        const units = items.flatMap(it => (!it.on ? [it]
+            : it.rest.one.length ? [it.tail = { ...it, on: null, forms: it.rest, pills: it.rest.one,
+                                                step: it.size * 0.45, anchor: { ...it.anchor }, tailOf: it }] : []));
+        const panels = items.filter(it => it.on);
+
+        // Several tags fed at one cabinet (a one panel run's start and end)
+        // leave it side by side, not on one line.
         const sameSpot = new Map();
-        items.filter(it => it.anchor).sort(byId).forEach(it => {
+        units.filter(it => !it.free).sort(byId).forEach(it => {
             const k = `${it.layer.id}:${it.panel.row}:${it.panel.col}:${isH(it.edge)}`;
             if (!sameSpot.has(k)) sameSpot.set(k, []);
             sameSpot.get(k).push(it);
@@ -2188,9 +2831,10 @@ Object.assign(CanvasRenderer.prototype, {
         // (u) and out (v) coordinates, and its length. Rows fold back on
         // themselves, each starting where the one before it ended.
         const blockOf = (it, edge, dir) => {
-            const H = isH(edge), step = it.size * 1.2, rowGap = it.size * 0.9;
+            const H = isH(edge), step = it.step, rowGap = it.size * 0.9;
             const A = (q) => (H ? q.w : q.h), C = (q) => (H ? q.h : q.w);
-            const room = Math.max(H ? it.f.wall.w : it.f.wall.h, ...it.pills.map(A));
+            const wall = wallOn(it, edge);
+            const room = Math.max(H ? wall.w : wall.h, ...it.pills.map(A));
             const rows = [];
             let cur = null;
             it.pills.forEach((q, i) => {
@@ -2223,17 +2867,26 @@ Object.assign(CanvasRenderer.prototype, {
         const tags = [];        // the rows of every tag placed, page rects
         const lines = [];       // the feed lines placed, page rects
         const THIN = 0.5;
+        const barsOn = (edge, w, rays, loose) => {
+            const look = (r, kind) => ({ ...seen(edge, w, r), kind });
+            return [...walls.filter(r => r !== w && !(w.of && w.of.includes(r))).map(r => look(r, 'wall')), ...avoid.map(r => look(r, 'label')),
+                    ...tags.map(r => look(r, 'tag')),
+                    ...(loose ? [] : lines.map(r => look(r, 'line'))),
+                    ...(loose ? [] : rays.map(r => look(r, 'ray')))].filter(s => s.o2 > 0);
+        };
         // The place of `it` on `edge`, or null. `rays`: the feed lines still
         // to come. `loose`: lines and tags may cross.
         const findOn = (it, edge, rays, loose) => {
-            const w = it.f.wall, H = isH(edge), pad = it.size * 0.3;
+            const w = wallOn(it, edge), H = isH(edge), pad = it.size * 0.3;
             const from = H ? w.x : w.y, len = H ? w.w : w.h;
-            const look = (r, kind) => ({ ...seen(edge, w, r), kind });
-            const bars0 = [...walls.filter(r => r !== w).map(r => look(r, 'wall')), ...avoid.map(r => look(r, 'label')),
-                           ...tags.map(r => look(r, 'tag')),
-                           ...(loose ? [] : lines.map(r => look(r, 'line'))),
-                           ...(loose ? [] : rays.map(r => look(r, 'ray')))].filter(s => s.o2 > 0);
+            const bars0 = barsOn(edge, w, rays, loose);
             const anc = it.anchor ? (H ? it.anchor.x : it.anchor.y) : null;
+            // (its line from its cabinet to the edge runs through no tag on
+            // a panel but its own)
+            if (anc != null && !loose && panels.some(o => o !== it.tailOf && (() => {
+                const s = seen(edge, w, o.on), a = seen(edge, w, { x: it.anchor.x, y: it.anchor.y, w: 0, h: 0 });
+                return s.a1 < anc && s.a2 > anc && s.o2 > a.o1 && s.o1 < 0;
+            })())) return null;
             const first = H && it.f.mirror ? -1 : 1;
             let best = null;
             for (const dir of [first, -first]) {
@@ -2246,11 +2899,12 @@ Object.assign(CanvasRenderer.prototype, {
                     hi = anc - s0.u1 - inset;
                     want = anc - (s0.u1 + s0.u2) / 2;
                 } else {
-                    lo = Math.min(from, from + len - block.L);
-                    hi = Math.max(from, from + len - block.L);
+                    const rim = it.size * 0.07;
+                    lo = Math.min(from + rim, from + len - block.L - rim);
+                    hi = Math.max(from + rim, from + len - block.L - rim);
                     want = dir > 0 ? lo : hi;
                 }
-                let o = it.size * 0.9;
+                let o = gapOf(it, edge);
                 for (let k = 0; k < 500; k++) {
                     // its own line out to here runs through a tag: so it
                     // does any further out
@@ -2286,14 +2940,19 @@ Object.assign(CanvasRenderer.prototype, {
         };
         const rayOf = (it) => {
             const at = isH(it.edge) ? it.anchor.x : it.anchor.y;
-            return back(it.edge, it.f.wall, { a1: at - THIN, a2: at + THIN, o1: 0, o2: 1e7 });
+            return back(it.edge, wallOn(it, it.edge), { a1: at - THIN, a2: at + THIN, o1: 0, o2: 1e7 });
         };
-        const put = (it, hit) => {
-            const w = it.f.wall, { edge, t, o, block } = hit;
+        const put = (it, hit, loose) => {
+            const { edge, t, o, block } = hit, w = wallOn(it, edge);
+            // (a tag over a side edge reaches as far as it is long: only
+            // what pushed it out from there, and its folds, count)
+            const deep = Math.max(...block.rows.map(r => r.v2));
+            it.came = { edge, loose, rows: block.rows.length, off: o, out: o + deep - (isH(edge) ? 0 : block.rows[0].v2) };
             const toPage = (s) => back(edge, w, { a1: t + s.u1, a2: t + s.u2, o1: o + s.v1, o2: o + s.v2 });
             it.edge = edge;
             it.rects = block.spots.map(toPage);
             tags.push(...block.rows.map(toPage));
+            it.feed = null;
             if (it.anchor) {
                 const a = it.anchor, r = it.rects[0];
                 it.feed = isH(edge) ? [a.x, a.y, a.x, edge === 'top' ? r.y + r.h : r.y]
@@ -2303,37 +2962,629 @@ Object.assign(CanvasRenderer.prototype, {
                              w: Math.abs(x2 - x1) + 2 * THIN, h: Math.abs(y2 - y1) + 2 * THIN });
             }
         };
-        const fed = items.filter(it => it.anchor).sort((a, b) => EDGES.indexOf(a.edge) - EDGES.indexOf(b.edge)
+        const fed = units.filter(it => !it.free).sort((a, b) => EDGES.indexOf(a.edge) - EDGES.indexOf(b.edge)
             || (isH(a.edge) ? b.anchor.x - a.anchor.x : b.anchor.y - a.anchor.y) || byId(a, b));
-        fed.forEach((it, i) => {
-            const rays = fed.slice(i + 1).map(rayOf);
-            let hit = null;
-            for (const e of it.edges) {
-                hit = findOn(it, e, rays, false);
-                if (hit) break;
-            }
-            put(it, hit || findOn(it, it.edges[0], [], true));
-        });
+        // the free circuits' chains, screen by screen (a run of screens
+        // together), in their circuits' order
         const order = new Map([...here.keys()].map((id, i) => [id, i]));
-        items.filter(it => !it.anchor)
+        const free = new Map();
+        units.filter(it => it.free)
             .sort((a, b) => order.get(String(a.layer.id)) - order.get(String(b.layer.id))
                 || Number(a.p.at.number) - Number(b.p.at.number) || Number(a.p.at.tail) - Number(b.p.at.tail) || byId(a, b))
             .forEach(it => {
-                // the top edge unless another is a good deal closer in
-                const on = EDGES.map((e, i) => [findOn(it, e, [], false), i * it.size * 4]).filter(x => x[0]);
-                const hit = on.length ? on.reduce((a, b) => (b[0].cost + b[1] < a[0].cost + a[1] - 1e-6 ? b : a))[0] : null;
-                put(it, hit || findOn(it, 'top', [], true));
+                const key = it.run ? it.run.key : it.layer;
+                if (!free.has(key)) free.set(key, []);
+                free.get(key).push(it);
             });
+        // a row holds the boxes of one wall: those of several screens share
+        // it along an edge that runs over them all
+        const oneWall = (list, e) => list.every(it => it.layer === list[0].layer
+            || (it.run && it.run[e] && list[0].run[e] && it.run[e].wall === list[0].run[e].wall));
+        const rowOf = (list) => {
+            const wired = list.filter(it => it.feeds.length), size = Math.max(...list.map(it => it.size));
+            // one row of them on one edge: the top unless another is a
+            // good deal closer in
+            const on = EDGES.filter(e => oneWall(list, e)).map(e => {
+                const w = wallOn(list[0], e);
+                return [this._boxPowerRow(wired, e, { seen, w, size, feedsOn, bars: barsOn(e, w, [], false),
+                                                     gap: Math.max(...list.map(it => gapOf(it, e))) }),
+                        EDGES.indexOf(e) * size * 4];
+            }).filter(x => x[0]);
+            return on.length ? on.reduce((a, b) => (b[0].out + b[1] < a[0].out + a[1] - 1e-6 ? b : a))[0] : null;
+        };
+        // every tag laid out, each with its pills as `form` (it) says
+        const layOut = (form) => {
+            tags.length = 0;
+            lines.length = 0;
+            units.forEach(it => { it.pills = it.forms[form(it)]; });
+            fed.forEach(it => { it.edge = it.edges[0]; });
+            fed.forEach((it, i) => {
+                const rays = fed.slice(i + 1).map(rayOf);
+                let hit = null;
+                for (const e of it.edges) {
+                    hit = findOn(it, e, rays, false);
+                    if (hit) break;
+                }
+                put(it, hit || findOn(it, it.edges[0], [], true), !hit);
+            });
+            const placeFree = (list, row) => {
+                (row ? row.places : []).forEach(({ it, t, dir, o, up, span }) => {
+                    const w = wallOn(it, row.edge);
+                    it.anchor = back(row.edge, w, { a1: up, a2: up, o1: 0, o2: 0 });
+                    put(it, { edge: row.edge, t, o, block: blockOf(it, row.edge, dir) }, false);
+                    it.span = { edge: row.edge, a1: span[0], a2: span[1], up };
+                });
+                // the rest one by one: on a line from the middle of what it
+                // feeds, or, feeding nothing here, in the first free place
+                const left = list.filter(it => !row || !it.feeds.length);
+                const anchorOn = (it, e) => {
+                    if (!it.feeds.length) return null;
+                    const [a1, a2] = this._boxPowerTarget(feedsOn(it, e), e, seen);
+                    const up = this._boxPowerClearAt(it, e, (a1 + a2) / 2, a1, a2);
+                    return { ...back(e, wallOn(it, e), { a1: up, a2: up, o1: 0, o2: 0 }), a1, a2, up };
+                };
+                left.forEach((it, i) => {
+                    const found = EDGES.map((e, k) => {
+                        it.anchor = anchorOn(it, e);
+                        const rays = left.slice(i + 1).map(o => ({ o, at: anchorOn(o, e) })).filter(x => x.at)
+                            .map(x => rayOf({ edge: e, anchor: x.at, f: x.o.f, run: x.o.run }));
+                        return [findOn(it, e, rays, false) || (rays.length ? findOn(it, e, [], false) : null), k * it.size * 4, it.anchor];
+                    }).filter(x => x[0]);
+                    const hit = found.length ? found.reduce((a, b) => (b[0].cost + b[1] < a[0].cost + a[1] - 1e-6 ? b : a)) : null;
+                    it.anchor = hit ? hit[2] : anchorOn(it, 'top');
+                    const at = hit ? hit[0] : findOn(it, 'top', [], true);
+                    put(it, at, !hit);
+                    if (it.anchor) it.span = { edge: at.edge, a1: it.anchor.a1, a2: it.anchor.a2, up: it.anchor.up };
+                });
+            };
+            for (const list of free.values()) {
+                list.forEach(it => { it.anchor = null; it.span = null; });
+                const row = rowOf(list);
+                const each = [...new Set(list.map(it => it.layer))];
+                // where one row cannot hold a run's boxes, screen by screen
+                if (row || each.length < 2) placeFree(list, row);
+                else each.forEach(l => { const own = list.filter(it => it.layer === l); placeFree(own, rowOf(own)); });
+            }
+            return new Map(units.map(it => [it, it.came]));
+        };
+        const twos = this._boxPowerWraps(units, layOut);
+        layOut(it => (twos.has(it) ? 'two' : 'one'));
+        this._boxPowerSpans(units.filter(it => it.span), { back, seen, wallOn, walls });
+        for (const it of panels) {
+            const t = it.tail;
+            it.pills = [it.onPill, ...(t ? t.pills : [])];
+            it.rects = [it.on, ...(t ? t.rects : [])];
+            it.feed = t ? t.feed : null;
+            it.edge = t ? t.edge : 'panel';
+            it.came = t ? t.came : { edge: 'panel', loose: false, rows: 1, off: 0, out: 0 };
+        }
 
         let m = null;
         try { m = this.ctx.getTransform(); } catch (_) { m = null; }
         // what the tags cover in all, for a page that must hold them (an
         // image export, the binder's map)
-        const all = items.flatMap(it => it.rects.map(r => ({ r, rim: Math.max(1.5, it.size * 0.14) })));
+        const all = items.flatMap(it => it.rects.map(r => ({ r, rim: Math.max(0.75, it.size * 0.07) })));
         const x1 = Math.min(...all.map(x => x.r.x - x.rim)), y1 = Math.min(...all.map(x => x.r.y - x.rim));
         this._boxPowerPlan = { items, base: m, bounds: {
             x: x1, y: y1, w: Math.max(...all.map(x => x.r.x + x.r.w + x.rim)) - x1,
             h: Math.max(...all.map(x => x.r.y + x.r.h + x.rim)) - y1 } };
+    },
+
+    // A screen's frame on the page: its turn, its Show Look offset, its
+    // canvas's mirror and place (render()'s _inLayerFrame). `over` carries
+    // a point of the pass over a group's members (_crossMemberPass), whose
+    // points have the turn and the offset in them already.
+    _boxPageFrame(l) {
+        const app = window.app;
+        const cid = this._effectiveLayerCanvasId(l);
+        const c = cid ? (app.project.canvases || []).find(x => x && x.id === cid) : null;
+        const { dx, dy } = this.getLayerRenderOffset(l);
+        const { wx, wy } = this._layerCanvasOffset(l);
+        const mirror = !!(c && this._isCanvasMirrored(c));
+        const axis = mirror ? ((this.isShowLookView() && c.show_raster_width) || c.raster_width || 0) : 0;
+        const turn = this._layerDrawFrame(l);
+        const over = (x, y) => ({ x: wx + (mirror ? axis - x : x), y: wy + y });
+        const at = (x, y) => {
+            const q = this._drawnPoint(turn, x, y);
+            return over(q.x + dx, q.y + dy);
+        };
+        const rect = (b) => {
+            const a = at(b.x, b.y), z = at(b.x + b.width, b.y + b.height);
+            return { x: Math.min(a.x, z.x), y: Math.min(a.y, z.y), w: Math.abs(z.x - a.x), h: Math.abs(z.y - a.y) };
+        };
+        // the lettering turns with the screen only where its "Turn labels
+        // with the screen" checkbox is on
+        const turns = turn.rot && !this._layerLabelsUpright(l);
+        return { at, over, rect, mirror, wall: rect(this.getLayerBounds(l)), swap: turns && turn.swap,
+                 rot: turns ? (mirror ? -1 : 1) * turn.deg * Math.PI / 180 : 0 };
+    },
+
+    // Where a box sends data on its screen: the ports of it that feed the
+    // screen, each as { into (the page rect of the cabinet its run enters
+    // by), step (the way the run leaves that cabinet on the page, 'x', 'y'
+    // or null for a run of one), all (the page rect of every cabinet of the
+    // run) }. A run over a group's members counts on the ones drawn here.
+    _boxPowerFeeds(box, layer, here, frameOf) {
+        const app = window.app;
+        const ports = app.boxPowerDataPorts(box).filter(o => String(o.layerId) === String(layer.id));
+        if (!ports.length) return [];
+        const runs = new Map();
+        const add = (n, l, panel) => {
+            if (!panel || panel.hidden || !l || !here.has(String(l.id))) return;
+            if (!runs.has(n)) runs.set(n, []);
+            runs.get(n).push(frameOf(l).rect(panel));
+        };
+        if (typeof app.isCustomFlow === 'function' && app.isCustomFlow(layer) && layer.customPortPaths) {
+            for (const o of ports) {
+                this._resolvePathPanels(layer, layer.customPortPaths[o.port] || [], 'data').forEach(h => add(o.port, h.layer, h.panel));
+            }
+        } else {
+            const peers = new Map([...here.values()].map(l => [String(l.id), l]));
+            for (const i of app.calculatePortAssignments(layer)) {
+                if (i) add(i.port, i.layerId == null ? layer : peers.get(String(i.layerId)), i.panel);
+            }
+        }
+        const wall = frameOf(layer).wall;
+        return ports.map(o => {
+            const run = (runs.get(o.port) || []).slice();
+            if (o.back) run.reverse();
+            if (!run.length) return null;
+            const [a, b] = run;
+            return { wall, into: a, all: run, step: !b ? null
+                : Math.abs((b.x + b.w / 2) - (a.x + a.w / 2)) > Math.abs((b.y + b.h / 2) - (a.y + a.h / 2)) ? 'x' : 'y' };
+        }).filter(Boolean);
+    },
+
+    // What of `edge` the line of a box with these `feeds` runs over, [from,
+    // to] along it, read screen by screen: every column its runs take where they enter along that edge or the one
+    // across from it, and where they come in from a side the column they
+    // enter by (rows, for a tag at a side of the wall).
+    _boxPowerTarget(feeds, edge, seen) {
+        const H = edge === 'top' || edge === 'bottom';
+        const at = [...new Set(feeds.map(r => r.wall))].flatMap(w => {
+            const on = feeds.filter(r => r.wall === w);
+            const along = on.every(({ into, step }) => step !== (H ? 'x' : 'y')
+                && (H ? Math.abs(into.y - w.y) < 1 || Math.abs(into.y + into.h - w.y - w.h) < 1
+                    : Math.abs(into.x - w.x) < 1 || Math.abs(into.x + into.w - w.x - w.w) < 1));
+            return on.flatMap(r => (along ? r.all : [r.into])).map(r => seen(edge, w, r));
+        });
+        return [Math.min(...at.map(s => s.a1)), Math.max(...at.map(s => s.a2))];
+    },
+
+    // THE RUNS OF SCREENS THE BOXES ON FREE CIRCUITS FEED (owner,
+    // 2026-12-16: four screens side by side off one box are one wall to it).
+    // On each edge, the screens of one canvas a box or its chain feeds, none
+    // in a group, that touch end to end with that edge on one line, where
+    // one box feeds more than one of them. Sets, on the boxes of such a
+    // screen, `it.run`: { key (the boxes that share a row have the same), and
+    // for each edge { wall (the run's, a page rect, `of` its screens'), feeds (what the box
+    // feeds without a gap from its own screen on) } }; and on every box
+    // that feeds more than its own screen `it.apart`, { edge: [[feeds of a
+    // screen its line does not reach]] }. Neither on any other box.
+    _boxPowerRuns(list, here, frameOf, seen) {
+        const app = window.app;
+        const alone = (l) => l && this._groupDrawnMembers(l).length === 0 && !l.group_id;
+        const canvasOf = (l) => String(this._effectiveLayerCanvasId(l) || '');
+        const fed = new Set();
+        const wide = [];
+        for (const it of list) {
+            it.run = it.apart = null;
+            if (!alone(it.layer)) continue;
+            const on = (e) => new Set(app.boxPowerDataPorts(e.box).map(o => here.get(String(o.layerId)))
+                .filter(l => alone(l) && canvasOf(l) === canvasOf(it.layer)));
+            it.head = on(it.p.head);
+            const all = new Set(it.p.chain.flatMap(e => [...on(e)]));
+            all.forEach(l => fed.add(l));
+            wide.push([it, all]);
+        }
+        if (!wide.some(([, all]) => all.size > 1)) return;
+        const H = (e) => e === 'top' || e === 'bottom';
+        const runs = {};
+        for (const e of ['top', 'bottom', 'left', 'right']) {
+            runs[e] = new Map();
+            const level = (w) => ({ top: w.y, bottom: w.y + w.h, left: w.x, right: w.x + w.w })[e];
+            const left = [...fed].map(l => { const w = frameOf(l).wall; return { l, w, a1: H(e) ? w.x : w.y, a2: H(e) ? w.x + w.w : w.y + w.h }; })
+                .sort((a, b) => a.a1 - b.a1);
+            while (left.length) {
+                const run = [left.shift()];
+                for (let k; (k = left.findIndex(s => canvasOf(s.l) === canvasOf(run[0].l) && Math.abs(level(s.w) - level(run[0].w)) < 1
+                    && Math.abs(s.a1 - run[run.length - 1].a2) < 1)) >= 0;) run.push(...left.splice(k, 1));
+                if (run.length < 2 || !wide.some(([, all]) => run.filter(s => all.has(s.l)).length > 1)) continue;
+                const w = { ...run[0].w, of: run.map(s => s.w) }, a1 = run[0].a1, a2 = run[run.length - 1].a2;
+                // (no deeper than its shallowest screen)
+                const deep = Math.min(...run.map(s => (H(e) ? s.w.h : s.w.w)));
+                if (H(e)) Object.assign(w, { x: a1, w: a2 - a1, y: e === 'top' ? w.y : w.y + w.h - deep, h: deep });
+                else Object.assign(w, { y: a1, h: a2 - a1, x: e === 'left' ? w.x : w.x + w.w - deep, w: deep });
+                run.forEach(s => runs[e].set(s.l, { wall: w, layers: run.map(q => q.l) }));
+            }
+        }
+        // the boxes whose screens any edge runs over together share a key
+        const keys = new Map([...fed].map(l => [l, l]));
+        for (const e of Object.keys(runs)) {
+            for (const { layers } of runs[e].values()) {
+                for (const l of layers) {
+                    const a = keys.get(layers[0]), b = keys.get(l);
+                    if (a !== b) keys.forEach((k, x) => { if (k === b) keys.set(x, a); });
+                }
+            }
+        }
+        const feeds = new Map();
+        for (const [it, all] of wide) {
+            const of = (l) => {
+                if (l === it.layer) return it.feeds;
+                const k = `${it.p.head.box.id}:${l.id}`;
+                if (!feeds.has(k)) feeds.set(k, this._boxPowerFeeds(it.p.head.box, l, here, frameOf));
+                return feeds.get(k);
+            };
+            if (Object.values(runs).some(r => r.has(it.layer))) it.run = { key: keys.get(it.layer) };
+            if (it.head.size > 1) it.apart = {};
+            for (const e of Object.keys(runs)) {
+                const r = runs[e].get(it.layer);
+                const mine = new Set([it.layer]);
+                if (r) {
+                    const at = r.layers.indexOf(it.layer);
+                    for (const way of [-1, 1]) {
+                        for (let i = at + way; r.layers[i] && it.head.has(r.layers[i]); i += way) mine.add(r.layers[i]);
+                    }
+                    it.run[e] = { wall: r.wall, feeds: r.layers.filter(l => mine.has(l)).flatMap(of) };
+                }
+                if (it.apart) it.apart[e] = [...it.head].filter(l => !mine.has(l)).map(of).filter(f => f.length);
+            }
+        }
+    },
+
+    // The place along `edge` nearest `want`, from `a1` to `a2`, where a line
+    // to the wall passes beside what stands there (`boxTagClear`), and off
+    // `taken` ([[x1, x2], ...]); null where there is none, or without `taken`
+    // `want` itself.
+    _boxPowerClearAt(it, edge, want, a1, a2, taken) {
+        const no = [...this._boxTagClearOn(it, edge),
+                    ...(taken || [])];
+        const spots = [Math.min(Math.max(want, a1), a2), a1, a2, ...no.flat()]
+            .filter(t => t >= a1 - 1e-6 && t <= a2 + 1e-6 && !no.some(([x, z]) => t > x + 1e-6 && t < z - 1e-6));
+        if (!spots.length) return taken ? null : want;
+        return spots.reduce((a, b) => (Math.abs(b - want) < Math.abs(a - want) - 1e-6 ? b : a));
+    },
+
+    // `boxTagClear` along `edge` on the page, a little wider each way.
+    _boxTagClearOn(it, edge) {
+        const from = edge === 'top' || edge === 'bottom' ? it.corner.x : it.corner.y, pad = it.size * 0.2;
+        return ((this.boxTagClear && this.boxTagClear[edge]) || []).map(([a, b]) => [from + a - pad, from + b + pad]);
+    },
+
+    // THE FREE CIRCUITS' ROW (owner, 2026-12-16): the chains of `list`, one
+    // screen's or one run of screens', along `edge` of `w` in one row, each over or beside what its first
+    // box feeds, the way its chain runs picked so no two meet: { edge, out,
+    // places: [{ it, t (where it starts along the edge), dir, o (how far
+    // out), up (its line's place), span }] }. Where one row cannot hold
+    // them, the fewest go to a second row, their lines down between the
+    // tags of the first; null where that does not fit either, or a wall is
+    // in the way.
+    _boxPowerRow(list, edge, { seen, w, size, feedsOn, gap, bars }) {
+        if (!list.length) return null;
+        const H = edge === 'top' || edge === 'bottom';
+        // (over the wall with its rim)
+        const rim = size * 0.07, from = (H ? w.x : w.y) + rim, len = (H ? w.w : w.h) - 2 * rim;
+        const pad = size * 0.6, side = size * 0.3, post = size * 0.6;
+        const blocks = list.map((it, i) => {
+            const ls = it.pills.map(q => (H ? q.w : q.h));
+            const [a1, a2] = this._boxPowerTarget(feedsOn(it, edge), edge, seen);
+            const trim = Math.min(size * 0.2, (a2 - a1) / 2);
+            return { it, i, n: ls.length, L: ls.reduce((a, b) => a + b, 0) + it.step * (ls.length - 1), first: ls[0],
+                     deep: Math.max(...it.pills.map(q => (H ? q.h : q.w))), a1: a1 + trim, a2: a2 - trim, full: [a1, a2] };
+        }).sort((a, b) => (a.a1 + a.a2) - (b.a1 + b.a2) || a.i - b.i);
+        if (blocks.some(b => b.L > len + 1e-6)) return null;
+        const barsAt = (o, deep) => bars.filter(s => s.o2 > o - side && s.o1 < o + deep + side)
+            .map(s => [s.a1 - (s.kind === 'tag' ? pad : side), s.a2 + (s.kind === 'tag' ? pad : side)]);
+        const hit = (no, t, L) => no.find(([x, z]) => t < z - 1e-6 && t + L > x + 1e-6);
+        const right = (no, t, L) => { for (let b, k = 0; k < 200 && (b = hit(no, t, L)); k++) t = b[1]; return t; };
+        const left = (no, t, L) => { for (let b, k = 0; k < 200 && (b = hit(no, t, L)); k++) t = b[0] - L; return t; };
+        // `seq` in order along the edge, each { L, lo, hi, want, no }: where
+        // each starts, as near its `want` as the others let it, or null
+        const pack = (seq) => {
+            const last = [];
+            let next = Infinity;
+            for (let i = seq.length - 1; i >= 0; i--) {
+                const s = seq[i], t = left(s.no, Math.min(s.hi, next - pad - s.L), s.L);
+                if (t < s.lo - 1e-6) return null;
+                last[i] = t;
+                next = t;
+            }
+            const at = [];
+            let prev = -Infinity, cost = 0;
+            for (let i = 0; i < seq.length; i++) {
+                const s = seq[i], min = right(s.no, Math.max(s.lo, prev + pad), s.L);
+                if (min > last[i] + 1e-6) return null;
+                let t = Math.min(Math.max(s.want, min), last[i]);
+                if (hit(s.no, t, s.L)) {
+                    const a = left(s.no, t, s.L), b = right(s.no, t, s.L);
+                    t = a < min - 1e-6 || (b <= last[i] + 1e-6 && b - t < t - a) ? b : a;
+                }
+                at.push(t);
+                cost += Math.abs(t - s.want);
+                prev = t + s.L;
+            }
+            return { at, cost };
+        };
+        const inset = (b) => Math.min(size * 0.5, b.first / 2);
+        // a chain's reach with its first tag over some of [x1, x2]
+        const reach = (b, dir, x1, x2, no) => {
+            const lead = dir > 0 ? 0 : b.L - b.first;       // where its first tag starts in it
+            const mid = (b.full[0] + b.full[1]) / 2;
+            const wide = b.full[1] - b.full[0] >= b.L;
+            return { L: b.L, no, lo: Math.max(from, x1 - lead - b.first + inset(b)), hi: Math.min(from + len - b.L, x2 - lead - inset(b)),
+                     want: wide ? mid - b.L / 2 : mid - lead - b.first / 2 };
+        };
+        // (seen from behind, the front's way round first: a chain that can
+        // run either way reads from the right there)
+        const first = H && list[0].f.mirror ? -1 : 1;
+        const ways = (some) => {
+            const many = some.filter(b => b.n > 1).slice(0, 6);
+            if (first < 0) many.reverse();
+            return Array.from({ length: 1 << many.length }, (_, m) => new Map(some.map(b => {
+                const k = many.indexOf(b);
+                return [b, k < 0 ? 1 : (m >> k) & 1 ? -first : first];
+            })));
+        };
+        const low = (o, deep) => barsAt(o, deep);
+        const clear = this._boxTagClearOn(list[0], edge);
+        const between = bars.filter(s => s.o1 < gap).map(s => [s.a1, s.a2]);
+        const tryWith = (up) => {
+            const row1 = blocks.filter(b => !up.has(b)), row2 = blocks.filter(b => up.has(b));
+            const deep1 = Math.max(0, ...row1.map(b => b.deep));
+            const no1 = low(gap, Math.max(deep1, 1));
+            let best = null;
+            for (const dirs of ways(row1)) {
+                const got = pack(blocks.map(b => (up.has(b)
+                    ? { L: post, lo: Math.max(b.a1, from + inset(b)) - post / 2, hi: Math.min(b.a2, from + len - inset(b)) - post / 2, want: (b.a1 + b.a2) / 2 - post / 2,
+                        no: [...no1, ...clear.map(([x, z]) => [x + post / 2, z - post / 2]).filter(([x, z]) => z > x)] }
+                    : reach(b, dirs.get(b), b.a1, b.a2, no1))));
+                if (!got || (best && got.cost >= best.cost - 1e-6)) continue;
+                const places = blocks.map((b, i) => ({ b, t: got.at[i], dir: dirs.get(b), o: gap })).filter(x => !up.has(x.b));
+                let cost = got.cost, out = gap + deep1;
+                if (row2.length) {
+                    const o = gap + deep1 + size * 0.35, deep2 = Math.max(...row2.map(b => b.deep)), no2 = low(o, deep2);
+                    let two = null;
+                    for (const d2 of ways(row2)) {
+                        const g = pack(row2.map(b => {
+                            const p = got.at[blocks.indexOf(b)] + post / 2;
+                            return reach(b, d2.get(b), p, p, no2);
+                        }));
+                        if (g && (!two || g.cost < two.cost - 1e-6)) two = { ...g, d2 };
+                    }
+                    if (!two) continue;
+                    cost += two.cost;
+                    out = o + deep2;
+                    row2.forEach((b, i) => places.push({ b, t: two.at[i], dir: two.d2.get(b), o, up: got.at[blocks.indexOf(b)] + post / 2 }));
+                    if (best && cost >= best.cost - 1e-6) continue;
+                }
+                best = { cost, out, places };
+            }
+            if (!best) return null;
+            // each line down from its first tag: over what it feeds, beside
+            // what stands between, off the others' lines, and where another
+            // chain feeds the same columns, over its own if it has any
+            const ups = best.places.filter(x => x.up !== undefined).map(x => x.up);
+            for (const x of best.places.sort((a, b) => a.t - b.t)) {
+                if (x.up !== undefined) continue;
+                const lead = x.dir > 0 ? 0 : x.b.L - x.b.first;
+                const x1 = Math.max(x.b.a1, x.t + lead + inset(x.b)), x2 = Math.min(x.b.a2, x.t + lead + x.b.first - inset(x.b));
+                const others = blocks.filter(b => b !== x.b).map(b => [b.full[0], b.full[1]]);
+                const mine = ups.map(u => [u - size * 0.45, u + size * 0.45]);
+                const want = (x.b.a1 + x.b.a2) / 2;
+                for (const taken of [[...between, ...mine, ...others], [...between, ...mine], mine, []]) {
+                    const at = this._boxPowerClearAt(x.b.it, edge, want, Math.min(x1, x2), Math.max(x1, x2), taken);
+                    if (at != null) { x.up = at; break; }
+                }
+                if (x.up === undefined) return null;
+                ups.push(x.up);
+            }
+            return { edge, out: best.out, places: best.places.map(x => ({ it: x.b.it, t: x.t, dir: x.dir, o: x.o, up: x.up, span: x.b.full })) };
+        };
+        const one = tryWith(new Set());
+        if (one) return one;
+        for (let n = 1, tries = 0; n <= Math.max(1, blocks.length >> 1) && blocks.length > 1; n++) {
+            let best = null;
+            const pick = (at, some) => {
+                if (some.length === n) {
+                    if (tries++ > 120) return;
+                    const got = tryWith(new Set(some));
+                    if (got && (!best || got.out < best.out - 1e-6)) best = got;
+                    return;
+                }
+                for (let i = at; i < blocks.length; i++) pick(i + 1, [...some, blocks[i]]);
+            };
+            pick(0, []);
+            if (best) return best;
+        }
+        return null;
+    },
+
+    // The lines along the walls' edges (`it.span`), one per chain, page
+    // coordinates: a hair outside the edge, off the cabinets and the
+    // selection outline. Where a chain feeds columns another's line runs
+    // over, its own is cut back to the rest of them; where nothing is left
+    // round its upright, it has none, and the upright meets the other's
+    // line, which is the truth: both feed those columns. Then, with no
+    // upright, a line along each screen a box feeds that its own does not
+    // reach (`it.apart`), where that edge of it is open and no other line
+    // runs (`it.spansApart`).
+    _boxPowerSpans(list, { back, seen, wallOn, walls }) {
+        const kept = [];
+        const keyOf = (edge, w) => `${edge}|${Math.round({ top: w.y, bottom: w.y + w.h, left: w.x, right: w.x + w.w }[edge])}`;
+        for (const it of list) {
+            const s = it.span, w = wallOn(it, s.edge), trim = it.size * 0.1;
+            const key = keyOf(s.edge, w);
+            let a1 = s.a1 + trim, a2 = s.a2 - trim;
+            for (const k of kept.filter(o => o.key === key)) {
+                if (k.a2 <= a1 || k.a1 >= a2) continue;
+                if (k.a1 - trim > s.up) a2 = Math.min(a2, k.a1 - 2 * trim);
+                else if (k.a2 + trim < s.up) a1 = Math.max(a1, k.a2 + 2 * trim);
+                else a2 = a1;
+            }
+            it.spanLine = null;
+            if (a2 - a1 < it.size * 0.5) continue;
+            kept.push({ key, a1, a2 });
+            const o = it.size * BOX_SPAN_OFF;
+            const r = back(s.edge, w, { a1, a2, o1: o, o2: o });
+            it.spanLine = [r.x, r.y, r.x + r.w, r.y + r.h];
+        }
+        for (const it of list) {
+            it.spansApart = [];
+            const edge = it.span.edge, trim = it.size * 0.1, o = it.size * BOX_SPAN_OFF;
+            for (const feeds of (it.apart && it.apart[edge]) || []) {
+                const w = feeds[0].wall, key = keyOf(edge, w);
+                let [a1, a2] = this._boxPowerTarget(feeds, edge, seen);
+                a1 += trim;
+                a2 -= trim;
+                if (kept.some(k => k.key === key && k.a1 < a2 && k.a2 > a1)
+                    || walls.some(r => { const q = seen(edge, w, r); return r !== w && q.a1 < a2 && q.a2 > a1 && q.o1 < 2 * o && q.o2 > 1; })) continue;
+                kept.push({ key, a1, a2 });
+                const r = back(edge, w, { a1, a2, o1: o, o2: o });
+                it.spansApart.push([r.x, r.y, r.x + r.w, r.y + r.h]);
+            }
+        }
+    },
+
+    // A box at the end of a run, on the run's last panel (owner,
+    // 2026-12-16): centered on it, inside the wall, in the lines that keep
+    // it closest to the panel's own column. It covers its own run's last
+    // arrow and nothing else: no disc, no cable or splitter tag, no screen
+    // name or band, no other box, and no other run beyond a sliver of its
+    // arrows. `it.on` is its page rect and `it.onPill` its pill; neither
+    // where it has no such place, and it goes outside the wall as before.
+    _boxPowerOnPanels(list, frameOf, avoid) {
+        if (!list.length) return;
+        const ink = this._boxPowerInk(frameOf);
+        const names = avoid.filter(r => !r.wiring);
+        const down = [];
+        const over = (a, b, by) => Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > -by
+            && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > -by;
+        const through = ([x1, y1, x2, y2], r) => {
+            let t0 = 0, t1 = 1;
+            for (const [d, a, lo, hi] of [[x2 - x1, x1, r.x, r.x + r.w], [y2 - y1, y1, r.y, r.y + r.h]]) {
+                if (Math.abs(d) < 1e-9) { if (a <= lo || a >= hi) return false; continue; }
+                const p = [(lo - a) / d, (hi - a) / d].sort((m, n) => m - n);
+                t0 = Math.max(t0, p[0]);
+                t1 = Math.min(t1, p[1]);
+            }
+            return t1 > t0;
+        };
+        for (const it of list) {
+            const at = it.f.rect(it.panel), cx = at.x + at.w / 2, cy = at.y + at.h / 2, rim = it.size * 0.07;
+            const peers = (typeof this._groupDrawnMembers === 'function' && !this.boxPowerOnly
+                ? this._groupDrawnMembers(it.layer) : []).map(l => frameOf(l).wall);
+            const ws = [it.f.wall, ...peers];
+            const x1 = Math.min(...ws.map(w => w.x)), x2 = Math.max(...ws.map(w => w.x + w.w));
+            const y1 = Math.min(...ws.map(w => w.y)), y2 = Math.max(...ws.map(w => w.y + w.h));
+            // its own run: the lines that lead to the panel
+            const own = new Set();
+            const tips = [[cx, cy]];
+            while (tips.length) {
+                const [x, y] = tips.pop();
+                for (const l of ink.lines) {
+                    if (own.has(l)) continue;
+                    const [ax, ay, bx, by] = l.at;
+                    const a = Math.abs(ax - x) < 1.5 && Math.abs(ay - y) < 1.5, b = Math.abs(bx - x) < 1.5 && Math.abs(by - y) < 1.5;
+                    if (!a && !b) continue;
+                    own.add(l);
+                    tips.push(a ? [bx, by] : [ax, ay]);
+                }
+            }
+            let best = null;
+            for (const pill of it.onPanel) {
+                const { w, h } = pill;
+                if (w + 2 * rim > x2 - x1 || h + 2 * rim > y2 - y1) continue;
+                const r = { x: Math.min(Math.max(cx - w / 2, x1 + rim), x2 - rim - w),
+                            y: Math.min(Math.max(cy - h / 2, y1 + rim), y2 - rim - h), w, h };
+                const clear = cx > r.x && cx < r.x + w && cy > r.y && cy < r.y + h
+                    && !names.some(n => over(r, n, rim)) && !down.some(n => over(r, n, 3 * rim))
+                    && !ink.pills.some(n => over(r, n, rim))
+                    && !ink.discs.some(d => {
+                        const qx = Math.max(r.x, Math.min(d.x, r.x + w)), qy = Math.max(r.y, Math.min(d.y, r.y + h));
+                        return (qx - d.x) ** 2 + (qy - d.y) ** 2 < (d.r + rim) ** 2;
+                    })
+                    && !ink.lines.some(l => !own.has(l) && through(l.at, { x: r.x - l.w, y: r.y - l.w, w: w + 2 * l.w, h: h + 2 * l.w }));
+                if (!clear) continue;
+                const cost = Math.max(0, w - at.w) + Math.max(0, h - at.h) + pill.lines.length * it.size * 0.1;
+                if (!best || cost < best.cost - 1e-6) best = { cost, r, pill };
+            }
+            if (!best) continue;
+            it.on = best.r;
+            it.onPill = best.pill;
+            down.push(best.r);
+        }
+    },
+
+    // What the circuits draw on the walls this frame, in page coordinates:
+    // { discs: [{ x, y, r }], pills: [rect], lines: [{ at: [x1, y1, x2, y2],
+    // w }] }, off the tags' plan (_planGroupTags), which holds every pass.
+    _boxPowerInk(frameOf) {
+        const out = { discs: [], pills: [], lines: [] };
+        for (const plan of (this._groupTagPlan || new Map()).values()) {
+            const { job, placed } = plan;
+            if (!job || !job.runs) continue;
+            const f = frameOf(job.layer), at = job.cross ? f.over : f.at;
+            const page = (p) => { const q = job.F.fromU(p.x, p.y); return at(q.x, q.y); };
+            const rect = (r) => {
+                const a = page(r), z = page({ x: r.x + r.w, y: r.y + r.h });
+                return { x: Math.min(a.x, z.x), y: Math.min(a.y, z.y), w: Math.abs(z.x - a.x), h: Math.abs(z.y - a.y) };
+            };
+            job.discs.forEach(d => out.discs.push({ ...page(d), r: d.r }));
+            out.pills.push(...job.fixed.map(rect), ...placed.flatMap(p => [p.tag, p.pill]).filter(Boolean).map(p => rect(p.rect)));
+            for (const [x1, y1, x2, y2] of job.runs) {
+                const a = at(x1, y1), b = at(x2, y2);
+                out.lines.push({ at: [a.x, a.y, b.x, b.y], w: job.lineW });
+            }
+        }
+        return out;
+    },
+
+    // Which box tags go on two lines (_planBoxPower): a Set of its items.
+    // `layOut(form)` lays them all out and says how each one came out: its
+    // edge, its rows, how far off the wall it stands (`off`) and reaches
+    // (`out`), and whether a line had to cross a tag (`loose`). Only where the cables written on the tags made
+    // that worse than it is without them are tags wrapped: the ones it
+    // happened to, then the others with a cable along the same edges; and
+    // only where fewer lines cross or the tags end up closer in all told.
+    _boxPowerWraps(items, layOut) {
+        const none = new Set();
+        const can = items.filter(it => it.forms.two.some((q, i) => q.lines.length > it.forms.one[i].lines.length));
+        if (!can.length) return none;
+        const one = layOut(() => 'one');
+        // the same tags in the same places were looked at before
+        const round = (r) => [r.x, r.y, r.w, r.h].map(Math.round);
+        const key = JSON.stringify(items.map(it => [it.size, round(it.f.wall), it.pills.map(q => [q.text, Math.round(q.w)]),
+                                                    it.rects.map(round)]));
+        const memo = this._boxWrapMemo;
+        if (memo && memo.key === key) return new Set(memo.at.map(i => items[i]));
+        const bare = layOut(() => 'bare');
+        const pushed = items.filter(it => {
+            const a = one.get(it), b = bare.get(it);
+            return a.loose || a.rows > b.rows || a.off > b.off + it.size * 0.5 || a.edge !== b.edge;
+        });
+        const score = (came) => {
+            const all = [...came.values()];
+            return { loose: all.filter(c => c.loose).length, out: all.reduce((n, c) => n + c.out, 0) };
+        };
+        const size = Math.max(...items.map(it => it.size));
+        const closer = (a, b) => a.loose < b.loose || (a.loose === b.loose && a.out < b.out - size * 0.5);
+        const edges = new Set(pushed.map(it => one.get(it).edge));
+        let best = none, least = score(one);
+        if (pushed.length) {
+            for (const set of [can.filter(it => pushed.includes(it)), can.filter(it => edges.has(one.get(it).edge))]) {
+                const got = score(layOut(it => (set.includes(it) ? 'two' : 'one')));
+                if (closer(got, least)) { best = new Set(set); least = got; }
+            }
+            // and one line again for each that does not need two
+            for (const it of [...best]) {
+                const less = new Set([...best].filter(o => o !== it));
+                const got = score(layOut(o => (less.has(o) ? 'two' : 'one')));
+                if (!closer(least, got)) { best = less; least = got; }
+            }
+        }
+        this._boxWrapMemo = { key, at: [...best].map(it => items.indexOf(it)) };
+        return best;
     },
 
     // What the box tags keep off besides the cabinets and each other: the
@@ -2341,7 +3592,8 @@ Object.assign(CanvasRenderer.prototype, {
     // multi band with its bracket - drawn onto a scratch context that only
     // notes where the ink goes, the same whatever stages this render
     // paints. A screen no bigger than its own lettering has its circuits'
-    // discs and tags noted too (on any other they stay on the cabinets).
+    // discs and tags noted too (on any other they stay on the cabinets),
+    // marked `wiring`.
     _boxPowerAvoid(layers, inFrame) {
         if (typeof inFrame !== 'function') return [];
         const out = [];
@@ -2357,7 +3609,8 @@ Object.assign(CanvasRenderer.prototype, {
             return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
         };
         const box = (x, y, w, h) => note([[x, y], [x + w, y], [x, y + h], [x + w, y + h]]);
-        const keep = (r) => { if (r) out.push(r); };
+        let wiring = false;
+        const keep = (r) => { if (r) out.push(wiring ? { ...r, wiring } : r); };
         let path = [];
         const ink = () => {
             const p = path.filter(Boolean);
@@ -2402,7 +3655,9 @@ Object.assign(CanvasRenderer.prototype, {
                 const b = this.getLayerBounds(l);
                 inFrame(l, null, () => {
                     if (l.showSocaBrackets === true) R.renderSocaBrackets.call(this, l);
+                    wiring = true;
                     if (Math.min(b.width, b.height) < 6 * (l.powerLabelSize || 14)) R.renderPowerArrows.call(this, l);
+                    wiring = false;
                     R.renderLayerLabels.call(this, l);
                 });
             }
@@ -2414,7 +3669,8 @@ Object.assign(CanvasRenderer.prototype, {
 
     // One screen's tags off the frame's plan, drawn on the page (render()
     // calls it outside every screen's own frame). `pass`: 'feeds' the lines
-    // from the cabinets, 'boxes' the pills and their links.
+    // from the cabinets and down to the walls, 'boxes' the pills and their
+    // links, over every circuit.
     renderBoxPower(layer, pass = 'boxes') {
         const plan = this._boxPowerPlan;
         if (!this.exportMode && this._boxPowerHitsSeq !== (this._renderSeq || 0)) {
@@ -2437,31 +3693,33 @@ Object.assign(CanvasRenderer.prototype, {
         this.ctx.save();
         for (const it of mine) {
             const { p, size, rects } = it;
-            const lineW = Math.max(1.5, (layer.powerLineWidth || 8) * 0.35);
-            this.ctx.lineWidth = lineW;
-            if (feeds) {
-                if (!it.feed) continue;
-                const [x1, y1, x2, y2] = it.feed;
-                this.ctx.setLineDash([]);
-                this.ctx.strokeStyle = this.printerMode ? PRINTER_INK
-                    : this._ink(this.getPowerCircuitColor(p.layer, Number(p.at.circuit)) || rimColor);
+            const line = ([x1, y1, x2, y2]) => {
                 this.ctx.beginPath();
                 this.ctx.moveTo(x1, y1);
                 this.ctx.lineTo(x2, y2);
                 this.ctx.stroke();
+            };
+            const teal = this.printerMode ? PRINTER_INK : (over.has(p.head.box.id) ? '#c8963a' : rimColor);
+            if (feeds) {
+                // a box at a circuit's start is on the circuit's own color;
+                // a free circuit's, and the chain off a box on its panel,
+                // on the tags'
+                const own = !it.free && !it.on;
+                this.ctx.lineWidth = own ? Math.max(1.5, (layer.powerLineWidth || 8) * 0.35) : Math.max(1.5, size * 0.12);
+                this.ctx.strokeStyle = !own || this.printerMode ? teal
+                    : this._ink(this.getPowerCircuitColor(p.layer, Number(p.at.circuit)) || rimColor);
+                if (it.feed) line(it.feed);
+                this.ctx.strokeStyle = this.printerMode ? PRINTER_INK : rimColor;
+                this.ctx.lineWidth = Math.max(2, size * 0.17);
+                [it.spanLine, ...(it.spansApart || [])].filter(Boolean).forEach(line);
                 continue;
             }
-            // the chain's TRUE1 links, pill edge to pill edge
-            this.ctx.setLineDash([size * 0.4, size * 0.3]);
-            this.ctx.strokeStyle = this.printerMode ? PRINTER_INK : (over.has(p.head.box.id) ? '#c8963a' : rimColor);
-            it.links = rects.slice(1).map((z, i) => this._boxPowerLink(rects[i], z));
-            for (const [x1, y1, x2, y2] of it.links) {
-                this.ctx.beginPath();
-                this.ctx.moveTo(x1, y1);
-                this.ctx.lineTo(x2, y2);
-                this.ctx.stroke();
-            }
-            this.ctx.setLineDash([]);
+            // the chain's TRUE1 links, pill edge to pill edge (the one off a
+            // box on its panel is its line outside, drawn with the feeds)
+            this.ctx.lineWidth = Math.max(1.5, size * 0.12);
+            this.ctx.strokeStyle = teal;
+            it.links = rects.slice(it.on ? 2 : 1).map((z, i) => this._boxPowerLink(rects[i + (it.on ? 1 : 0)], z));
+            it.links.forEach(line);
             it.pills.forEach((q, i) => {
                 const { x, y, w, h } = rects[i];
                 this.ctx.beginPath();
@@ -2477,19 +3735,22 @@ Object.assign(CanvasRenderer.prototype, {
                 this.ctx.font = it.font;
                 this.ctx.textAlign = 'center';
                 this.ctx.textBaseline = 'middle';
+                const say = (cx, cy) => q.lines.forEach((line, n) =>
+                    this._fillText(line, cx, cy + (n - (q.lines.length - 1) / 2) * size * q.lead));
                 if (it.f.rot) {
                     this.ctx.save();
                     this.ctx.translate(x + w / 2, y + h / 2);
                     this.ctx.rotate(it.f.rot);
-                    this._fillText(q.text, 0, 0);
+                    say(0, 0);
                     this.ctx.restore();
-                } else this._fillText(q.text, x + w / 2, y + h / 2);
-                if (typeof this._noteLabelBox === 'function') this._noteLabelBox('box', q.text, x, y, w, h);
+                } else say(x + w / 2, y + h / 2);
+                if (typeof this._noteLabelBox === 'function') this._noteLabelBox('box', q.text, x, y, w, h, { lines: q.lines });
                 if (!this.exportMode && inv) this._boxPowerHits.push({ boxId: q.boxId, x, y, w, h, inv });
             });
             drawn.push({ boxes: p.chain.map(e => e.box.id), at: p.at.kind,
                          circuit: p.layer ? p.at.circuit : null, edge: it.edge,
                          wiring: it.wiring ? it.wiring.tag : null,
+                         ...(it.pills.some(q => q.length) ? { cables: it.pills.map(q => q.length) } : {}),
                          over: p.chain.filter(e => overBox.has(e.box.id)).map(e => e.box.id) });
         }
         this.ctx.restore();

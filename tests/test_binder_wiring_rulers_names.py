@@ -20,9 +20,9 @@ multi bands and the simple sheet's drawing size (release QA, 2026-12-03).
     the map. The map is framed with the rows over the gutter's one.
   * SIZE. A tall narrow wall's simple wiring sheet printed its wall a third
     of the sheet wide with its left and right thirds empty, the tables
-    under it taking the height. Where the drawing on the whole height
-    leaves a strip beside it, the tables stand there and the wall is as
-    big as the Full set's wiring sheet draws it.
+    under it taking the height. Its wall is never smaller than the Full
+    set's wiring sheet draws it: it has no tables (2026-12-16,
+    test_binder_simple_sizing.py).
 
 Run locally:
     python -m pytest tests/test_binder_wiring_rulers_names.py --browser chromium
@@ -510,53 +510,33 @@ TALL_JS = replaces_show("""async () => {
 }""")
 
 # The wall each sheet drew for a screen: the Full set's wiring sheet and the
-# simple one, with where the simple sheet's tables stand.
+# simple one.
 SIZE_JS = """([opts, simple, title]) => {
     const app = window.app;
     const at = (o) => {
         const plan = app.planBinder(o);
         const i = plan.findIndex(p => p.title === title);
         const r = app.renderBinderPage(o, i);
-        return { wall: r.wiring.halves[0].map, half: r.wiring.halves[0], simple: r.simple,
-                 da: app._bGeo({ w: r.record.width, h: r.record.height }, o.titleBlock !== false).da };
+        return { wall: r.wiring.halves[0].map, simple: r.simple };
     };
     return { full: at(opts), simple: at(simple) };
 }"""
 
 
 def test_a_tall_walls_simple_sheet_draws_it_as_big_as_the_full_set(page):
-    """The 6 x 11 return's simple power wiring on tabloid: its tables
-    beside the drawing, on paper clear of every box, run and disc and of
-    the wall, inside the drawing area; its wall as big as the Full set's
-    wiring sheet's (to a twentieth). The wide wall keeps its tables under
-    its drawing."""
+    """The 6 x 11 return's and the wide wall's simple power wiring: the wall
+    as big as the Full set's wiring sheet's, less the room its row ruler
+    takes of a wall as wide as the sheet (the Full one has none), with no
+    table to cost it anything (owner, 2026-12-16)."""
     pg, errors = page
     seeded = pg.evaluate(TALL_JS)
     assert [c for _n, c in seeded] and all(0 < c <= 6 for _n, c in seeded), seeded
     pg.wait_for_timeout(300)
-    for sheet in ('tabloid', 'letter'):
-        wide = pg.evaluate(SIZE_JS, [_opts(sheet=sheet), _opts(sheet=sheet, mode='simple'),
-                                     'WIDE - Power Wiring'])
-        w = wide['simple']
-        assert w['simple']['beside'] is False, (sheet, w['simple'])
-        assert all(t['y'] >= w['wall']['y'] + w['wall']['h'] for t in w['simple']['tables']), (sheet, w['simple'])
-        tall = pg.evaluate(SIZE_JS, [_opts(sheet=sheet), _opts(sheet=sheet, mode='simple'),
-                                     'RETURN - Power Wiring'])
-        s, f, da = tall['simple'], tall['full'], tall['simple']['da']
-        # on tabloid the tables under it took a fifth of its height; on
-        # letter they leave it all but a hair of the Full set's and stay under
-        assert s['simple']['beside'] is (sheet == 'tabloid'), (sheet, s['simple'])
-        assert s['wall']['h'] >= 0.95 * f['wall']['h'], (sheet, s['wall'], f['wall'])
-        assert s['simple']['tables'], s['simple']
-        if not s['simple']['beside']:
-            assert all(t['y'] >= s['wall']['y'] + s['wall']['h'] for t in s['simple']['tables']), (sheet, s['simple'])
-            continue
-        ink = ([dict(s['wall'])] + [dict(b) for b in s['half']['blocks']]
-               + [{'x': d['x'] - d['r'], 'y': d['y'] - d['r'], 'w': 2 * d['r'], 'h': 2 * d['r']}
-                  for d in s['half']['discs']]
-               + [box for r in s['half']['runs'] for _a, _b, box in _segments(r)])
-        for t in s['simple']['tables']:
-            assert not [k for k in ink if _meets(k, t)], (sheet, t, [k for k in ink if _meets(k, t)][:3])
-            assert (t['x'] >= da['x'] - 0.5 and t['x'] + t['w'] <= da['x'] + da['w'] + 0.5
-                    and t['y'] >= da['y'] - 0.5 and t['y'] + t['h'] <= da['y'] + da['h'] + 0.5), (sheet, t, da)
+    for sheet, name in [(a, b) for a in ('tabloid', 'letter') for b in ('WIDE', 'RETURN')]:
+        both = pg.evaluate(SIZE_JS, [_opts(sheet=sheet), _opts(sheet=sheet, mode='simple'),
+                                     name + ' - Power Wiring'])
+        s, f = both['simple'], both['full']
+        ruler = 100 / f['wall']['w']
+        assert s['wall']['h'] >= (1 - ruler) * f['wall']['h'], (sheet, name, s['wall'], f['wall'])
+        assert s['simple']['strips'] == [], (sheet, name, s['simple'])
     assert errors == [], errors

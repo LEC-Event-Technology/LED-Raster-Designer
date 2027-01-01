@@ -281,6 +281,14 @@
     var MOD_INIT = IS_MAC ? { metaKey: true } : { ctrlKey: true };
     // The first breakout box on the card (the resolved tree's `cvts`).
     function box() { var c = card(); return ((c && c.cvts) || [])[0] || null; }
+
+    // What the pull sheet calls the home run on one card socket, typed or
+    // not: "Cat6" or "etherCON", by the connector it plugs into.
+    function runWord(cardId, socket) {
+        var a = A(), own = a._dataPortOwner(cardId, socket);
+        var rec = own && own.rec && (own.rec.portCables || {})[String(socket)];
+        return own ? a.pullDataConnectorWord(a.dataPortConnectorId(own, rec && rec.connector)) : '';
+    }
     // The MTP polarity step's box: a CVT10 with nothing on its OPT 1 yet,
     // one of the four the mirror step put in on the H9, never the demo
     // wall's own box, whose TAC stays as the Data guide laid it.
@@ -2354,6 +2362,15 @@
                     press(false);
                     ripple(dest.x, dest.y);
                     return T.pause(PACE.dragRest);
+                }).then(function () {
+                    // A plug onto a standard US distro that lays the
+                    // circuits out again asks first (app-distros.js
+                    // _plug80Gate): the guide answers Allow, the plug the
+                    // step set out to make.
+                    if (!document.getElementById('plug80-modal')) return;
+                    return T.click('#plug80-modal .app-ask-buttons .btn-primary').then(function () {
+                        return T.pause(PACE.dragRest);
+                    });
                 });
             });
         },
@@ -5887,7 +5904,7 @@
         panelWatts: {
             target: '#power-panel-watts', place: 'right', title: 'Power view and the math',
             avoid: ['[data-mode="power"]', '#power-panel-watts', '#power-amperage-usable'],
-            body: 'Voltage, amperage and watts per cabinet set the cabinets a circuit carries and the circuits required. Beside Amperage you see the amps you can use, 16 A of a 20 A breaker on US power.',
+            body: 'Voltage, amperage and watts per cabinet set the cabinets a circuit carries and the circuits required. Beside Amperage you see the amps you can use: the whole breaker on no distro, 80% on a standard US distro.',
             act: function (t) {
                 return t.click('[data-mode="power"]').then(function () {
                     return t.type('#power-panel-watts', '150', { enter: true });
@@ -6000,7 +6017,8 @@
         // Average power (owner, 2026-12-01; 2026-12-14). The demo panel
         // gets an average of half its watts; Plan circuits by average power
         // packs the wall at that, and each circuit then reads its average
-        // amps against its breaker, OVER only past its limit at average.
+        // amps against its breaker, OVER only past its limit at average
+        // (on its map tag with Show Circuit Amps checked, 2026-12-18).
         // Both go back as they were. The two controls sit far apart in the
         // sidebar (Watts per Panel near the top, the checkbox under Circuits),
         // too far for one ring at 1280 x 800, so the ring is on Average
@@ -6011,7 +6029,7 @@
             target: '#power-panel-watts-avg',
             place: 'right', title: 'Average power',
             avoid: ['#power-panel-watts-avg', '#power-plan-average-row'],
-            body: 'Average Watts is the panel&rsquo;s average draw. With Plan circuits by average power on, each circuit shows its average amps against its breaker, like 17.1 A of 20 A, and reads OVER only past its limit at average.',
+            body: 'Average Watts is the panel&rsquo;s average draw. Plan circuits by average power reads each circuit at its average, like 17.1 A of 20 A with Show Circuit Amps checked, and OVER only past its limit at average.',
             before: function () { switchView('power'); },
             act: function (t) {
                 var w = wall();
@@ -8754,9 +8772,9 @@
             },
             after: closeExport
         },
-        // Full or Simple (1.7.0, app-binder.js _bSimplePage): Simple gives
-        // each screen one Power Wiring and one Data Wiring sheet to hand a
-        // stagehand, and no FACTS sheet (owner, 2026-11-30: the Facts checkbox
+        // Full or Simple (1.7.0, app-binder.js _bSimplePrint): Simple gives
+        // each screen its maps, its wiring drawings or both (the Maps and
+        // Wiring checkboxes) to hand a stagehand, and no FACTS sheet (owner, 2026-11-30: the Facts checkbox
         // hidden there). Simple is picked, the set planned until its simple
         // sheets are in it, and Full picked back; nothing is saved until an
         // export.
@@ -8764,13 +8782,15 @@
             since: '1.7.0',
             window: 'export:binder',
             target: '#export-binder-mode-simple-label', place: 'left', title: 'Full or Simple',
-            body: 'Simple gives each screen one Power Wiring and one Data Wiring sheet, its drawing with rulers over its tables, to hand a stagehand. Full keeps every sheet.',
+            body: 'Simple prints each screen as large drawings with rulers and no tables, to hand a stagehand: check Maps, Wiring or both under Sheets. Full keeps every sheet.',
             before: openExport,
             act: function (t) {
                 return t.click('#export-binder-mode-simple').then(function () {
                     return t.wait(function () {
                         var a = A();
                         if (!$('#export-binder-mode-simple').checked) return null;
+                        var maps = $('#export-binder-simpleMaps-label');
+                        if (!maps || maps.offsetParent === null) return null;
                         var plan = a.planBinder(a.readBinderOptions());
                         var n = plan.filter(function (p) { return p.layout === 'simple'; }).length;
                         var label = $('#export-binder-facts-label');
@@ -9425,7 +9445,7 @@
         // plugs in at the unit's own RJ45 or at the box, never both. The
         // CVT10 on OPT 1 is plain RJ45 and the MX40 Pro's own outputs are
         // etherCON, so a port's run is named by where it plugs in: Cat6 at
-        // the box, etherCON at the unit (runText, as the pull sheet lists it).
+        // the box, etherCON at the unit (the pull sheet's word for it).
         portPlug: {
             since: '1.6.0',
             target: function () { var c = card(); return c ? '[data-hwpop="card-' + c.id + '"]' : '#hardware-dock-body .hw-dock-gear'; },
@@ -9439,8 +9459,8 @@
                 var seg = '[data-lrd-field="processor-card-plug-' + c.id + '-' + b.id + '"] [data-level="card"]';
                 // The first of the box's ports with no length typed and no
                 // snake, at the box or on the unit's own record (the loose
-                // port's 50 ft run sits there), read as the pull sheet
-                // lists it before the move ("Cat6 no length").
+                // port's 50 ft run sits there), its cable's word read
+                // before the move ("Cat6").
                 var own = owner();
                 var kept = (own && own.rec && own.rec.portCables) || {};
                 var socket = null;
@@ -9452,7 +9472,7 @@
                 if (!socket) throw new Error('every port on ' + (b.displayTitle || 'the box') + ' has a cable');
                 t.mem.socket = socket;
                 t.mem.box = b.displayTitle || 'the box';
-                t.mem.before = a.runText(null, { cardId: c.id, port: socket });
+                t.mem.before = runWord(c.id, socket);
                 return t.click('[data-hwpop="card-' + c.id + '"]').then(function () {
                     return t.wait(function () { return popover() && $(seg); });
                 }).then(function (el) {
@@ -9469,18 +9489,17 @@
             check: function (mem) {
                 var c = card();
                 var port = c && (c.ports || []).find(function (p) { return p.number === mem.socket; });
-                var now = c ? A().runText(A().dataPortCable(c.id, mem.socket), { cardId: c.id, port: mem.socket }) : '';
+                var now = c ? runWord(c.id, mem.socket) : '';
                 if (!port || port.plug !== 'card' || !/etherCON/.test(now) || !/Cat6/.test(mem.before || '')) return null;
-                return 'Port ' + mem.socket + ' plugs in at the MX40 Pro now, so the pull sheet lists an etherCON run for it'
-                    + ' instead of Cat6.';
+                return 'Port ' + mem.socket + ' plugs in at the MX40 Pro now, so its cable is etherCON instead of Cat6.';
             },
             after: function () { closePopover(); }
         },
         // Z flow patterns for power (the owner's ruling, 2026-11-01): the
         // picker's bottom row, where every row starts again from the same
         // side. The step adds WIDE WALL under the other screens, 24 x 4 of
-        // the wall's cabinets at 60 W on 208V / 20A: a circuit carries
-        // 3,328 W, so two rows (2,880 W) share one, and with Top-left Z the
+        // the wall's cabinets at 60 W on 208V / 20A, on no distro: a circuit
+        // carries 4,160 W, so two rows (2,880 W) share one, and with Top-left Z the
         // second row starts at the left again instead of running back.
         powerZPattern: {
             since: '1.6.0',
@@ -9531,9 +9550,10 @@
             }
         },
         // Circuit numbers (powerNumberOrder): shown only where Organized
-        // cuts a row too long for one circuit. WIDE WALL goes to 150 W a
-        // cabinet, so a row (3,600 W) is over a circuit (3,328 W) and is cut
-        // into circuits of 22 and 2; Down numbers them down the stacks.
+        // cuts a row too long for one circuit. WIDE WALL goes to 200 W a
+        // cabinet, so a row (4,800 W) is over a circuit (4,160 W, the full
+        // 20 A on no distro) and is cut into circuits of 20 and 4; Down
+        // numbers them down the stacks.
         circuitNumbers: {
             since: '1.6.0',
             target: '#power-number-order-row', place: 'right', title: 'Circuit numbers',
@@ -9546,7 +9566,7 @@
                 if (!l) throw new Error('WIDE WALL is missing');
                 t.mem.layer = l.id;
                 a.selectLayer(l);
-                l.panelWatts = 150;
+                l.panelWatts = 200;
                 a.updateLayers([l]);
                 a.saveState('Change Panel Watts');
                 a.loadLayerToInputs();
@@ -9574,8 +9594,9 @@
         },
         // One screen fed from two kinds of power source (1.7.0,
         // app-power-sources.js; the owner, 2026-11-11). TWO SOURCES is a
-        // 208V TRUE1 wall of 12 x 6 cabinets at 400 W: its own circuit is
-        // 208 V x 20 A x 80% = 3,328 W, 8 cabinets, so 9 circuits. VX's
+        // 208V TRUE1 wall of 12 x 6 cabinets at 400 W: on VX's standard
+        // breakers its circuit is 208 V x 20 A x 80% = 3,328 W, 8
+        // cabinets, so 9 circuits. VX's
         // Socapex 208 takes circuits 1-6; the L21-30 Edison output dragged
         // on takes over at circuit 7, and circuits 7 on are laid again at
         // the Edison box's circuit, 120 V x 15 A x 80% = 1,440 W, 3
@@ -9623,8 +9644,12 @@
                     a._persistDistros();
                     a.renderHardwareDock();
                     // its Socapex 208 on circuits 1-6, as the earlier steps drag one
-                    a._dockDropPlug({ type: 'plug', distroId: d.id, output: 'soca208', title: 'VX · Multi 208' },
-                                    { kind: 'screen', layerId: l.id });
+                    // (VX's standard breakers lay the wall out again at
+                    // 80%, the plug this step makes: no question asked)
+                    a._plug80Again(function () {
+                        a._dockDropPlug({ type: 'plug', distroId: d.id, output: 'soca208', title: 'VX · Multi 208' },
+                                        { kind: 'screen', layerId: l.id });
+                    });
                     return t.wait(function () { return $('[data-hwdock="plug-' + d.id + '-l2130e"]'); });
                 }).then(function () {
                     var chip = '[data-hwdock="plug-' + t.mem.distro + '-l2130e"]';
@@ -9668,8 +9693,10 @@
                 var l = find();
                 if (!l || !d) throw new Error('TWO SOURCES and VX are missing');
                 t.mem.layer = l.id;
-                a._dockDropPlug({ type: 'plug', distroId: d.id, output: 'soca208', title: 'VX · Multi 208' },
-                                { kind: 'screen', layerId: l.id });
+                a._plug80Again(function () {
+                    a._dockDropPlug({ type: 'plug', distroId: d.id, output: 'soca208', title: 'VX · Multi 208' },
+                                    { kind: 'screen', layerId: l.id });
+                });
                 return t.wait(function () {
                     var q = find();
                     return q && (q.powerSources || []).length >= 2;
@@ -9992,9 +10019,10 @@
         },
         // Redraw several circuits as one (1.7.0, app-merge-circuits.js; the
         // owner, 2026-11-12: "Redraw should work just like data"). CUT
-        // COLUMNS is 4 x 5 of the wall's cabinets at 800 W on 208V / 20A,
+        // COLUMNS is 4 x 5 of the wall's cabinets at 900 W on 208V / 20A,
         // cabled down the columns, Organized, numbered Across: a column
-        // (4,000 W) is past one circuit (3,328 W), so each is cut into its
+        // (4,500 W) is past one circuit (4,160 W, the full 20 A on no
+        // distro), so each is cut into its
         // top four cabinets and a one-cabinet leftover, circuits 1-4 the
         // tops and 5-8 the leftovers. An Alt+drag along the bottom row
         // picks 5-7, the menu redraws them as one, and three clicks draw
@@ -10026,7 +10054,7 @@
                     a.setScreenVoltage(layer, 208);
                     layer.powerAmperage = 20;
                     layer.powerAmperageCustom = 20;
-                    layer.panelWatts = 800;
+                    layer.panelWatts = 900;
                     layer.powerMaximize = false;
                     layer.powerOrganized = true;
                     layer.powerFlowPattern = 'tl-v';

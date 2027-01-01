@@ -223,20 +223,37 @@ const CONTENTS_MIN_W = 480;
 // A simple sheet's drawing keeps this room at its head and its left for
 // the column and row rulers (_bSimpleRulers, _bRulersDraw's COL_RULER_H).
 const SIMPLE_RULER = { top: 52, left: 64 };
-// A simple sheet's tables of this many lines or fewer stay whole in one
-// column of its band (_bSimpleBand); longer ones run on across it.
-const SIMPLE_WHOLE = 12;
-// A simple sheet's wall is never squeezed under this share of the drawing
-// area's height to make room for its tables - or under what the width
-// lets it be, SIMPLE_WALL_W of the drawing's width at its own shape, where
-// that is less (_bSimpleShort).
-const SIMPLE_WALL_MIN = 0.22;
-const SIMPLE_WALL_W = 0.8;
-// A simple wiring sheet's tables stand beside its drawing, not under it,
-// where its wall comes out at least this much bigger in area for it
-// (_bSimpleSide).
-const SIMPLE_BESIDE = 1.25;
+// A simple drawing's page turns to portrait where that makes its wall this
+// much wider (_bSimpleChoose; owner, 2026-12-15).
+const SIMPLE_TURN = 1.15;
+// A Simple set's CONTENTS leaves the Overview where that draws the
+// show map this much larger (_bContentsMove).
+const SIMPLE_CONTENTS_OWN = 1.5;
+// A simple map's gutters, no more than it draws in them: a data map's the
+// column ruler over the wall and its row ruler beside it (its left is set to
+// that, _bSimpleMap); a power map's one bracket a side with its label
+// (BR_BASE_SIMPLE), _bBracketGutter growing it where there are more, and its
+// multi bands over the wall where they show (`bands`).
+const SIMPLE_MAP_GUTTER = { data: { left: 64, right: 10, top: 56, bottom: 8 },
+                            power: { left: 104, right: 64, top: 56, bottom: 8 }, bands: { top: 74, bottom: 16 } };
+// The lines that go with a simple drawing - a data map's fiber, the bars' totals,
+// a warning (_bStripLay): the gap over them and between their rows, between
+// columns, between a box and its backup, between the fiber's cells (`cell`,
+// FIBER_COLS); how far a line after an entry's
+// first is set in; the least an entry gets before a column is given up; and,
+// beside a drawing, the widest they stand and the narrowest an entry does.
+// `sizes`: its type's, largest first - the wiring drawings' box text at its
+// largest, down to a table cell's (_bStripSizes).
+const STRIP = { sizes: [33, 31, 29, 27, 25, 24],
+                cell: 24, gap: 14, row: 10, col: 60, pair: 44, indent: 28, least: 260, beside: 800, narrow: 300 };
+// The columns the fiber of a data map stands in, every box's alike
+// (_bFiberLay): its name, the input, the cable, the link's two strands and the
+// extension at the box.
+const FIBER_COLS = ['name', 'input', 'cable', 'one', 'two', 'ext'];
 const BUBBLE_H = 96;
+// ...and where it carries no line under the name (a simple power or header/footer
+// sheet, _bSimpleChoose).
+const BUBBLE_BARE = 76;
 // THE VIEW BAND (owner, 2026-11-19, picked from mockups: stage hands read a
 // rear-view set as the front because the small "· REAR VIEW" in the
 // heading went unnoticed). Every map sheet - Power, Data, the wiring
@@ -280,6 +297,9 @@ const MAP_MIN_FRAC = 0.45;
 // whatever the map put down, rather than the gutter growing for both:
 // growing it moved every map on every sheet and broke the approved fill.
 const MAP_GUTTER = { left: 200, right: 180, top: 74, bottom: 16 };
+// ...and over the breakout boxes' tags, where they stand over the wall with the
+// column ruler under them (_bPaintMap).
+const TAG_GUTTER = 8;
 // The sheet the column ruler needs above the map's own lettering:
 // its tick, and its numbers over that - their baseline 30 up and the
 // digits' own height over it (34 counted the tick and the baseline only,
@@ -295,6 +315,8 @@ const COL_RULER_H = 30 + Math.ceil(SZ.ruler * 0.72);
 const BR_TICK = 14;
 const BR_OFF = 15;
 const BR_BASE = { L: 74, R: 44 };
+// ...and on a simple map, hard by the row ruler's numbers and the wall.
+const BR_BASE_SIMPLE = { L: 62, R: 22 };
 const BR_STEP = 78;
 const BR_FLOOR = 14;
 const BR_LANES = 6;
@@ -403,17 +425,24 @@ const LOGO_DATA_URL = /^data:image\/(png|jpeg);base64,/;
 // `facts`) starts too - unlike the checkboxes before it, which read on there.
 // Simple never prints the FACTS sheet: the checkbox is hidden while Simple is
 // picked and keeps its value for Full (_syncBinderModeControls).
-const BINDER_TICKS = ['cover', 'facts', 'pull', 'hardware', 'wiring', 'fiber', 'rigging', 'network'];
+// (the MAPS checkbox too, owner 2026-12-15: in Simple the plain Power and
+// Data maps and their wiring drawings are two choices, either or both. Its
+// key is `simpleMaps`, since `maps` is the Power / Data / Both choice. Simple
+// alone reads it: the checkbox is hidden in Full, whose maps always print. A
+// show stored before it opens as it printed: Wiring on was the wiring
+// drawings alone, Wiring off the maps alone, _binderStoredChoices.)
+const BINDER_TICKS = ['cover', 'facts', 'pull', 'hardware', 'simpleMaps', 'wiring', 'fiber', 'rigging', 'network'];
 // each checkbox's Binder preference (app-preferences.js), where a show with no
 // choices of its own starts
 const BINDER_TICK_PREFS = { cover: 'binderCover', facts: 'binderFacts', pull: 'binderPull',
-                            hardware: 'binderHardware', wiring: 'binderWiring', fiber: 'binderFiber',
+                            hardware: 'binderHardware', simpleMaps: 'binderSimpleMaps',
+                            wiring: 'binderWiring', fiber: 'binderFiber',
                             rigging: 'binderRigging', network: 'binderNetwork' };
 // the checkboxes a single screen's export starts unchecked: the show's own sheets
 const SHOW_TICKS = ['cover', 'pull', 'hardware', 'fiber', 'network'];
 const BINDER_MAPS = ['power', 'data', 'both'];
 // Full or Simple (owner, 2026-11-18): Simple swaps each screen's sheets for
-// a sheet per job a stagehand can carry (_bSimplePage).
+// a sheet per job a stagehand can carry (_bSimplePrint).
 const BINDER_MODES = ['full', 'simple'];
 // Each sheet kind's SUBJECT, the series it numbers in. The overview and
 // the screens hold series 1 and 2 (SERIES) whatever prints; every subject
@@ -483,10 +512,17 @@ class _Binder {
                 if (typeof this.updateExportPreview === 'function') this.updateExportPreview();
             });
         }
-        // Full or Simple: the Facts checkbox shows or hides (_syncBinderModeControls)
+        // Full or Simple: the Facts checkbox or the Maps one shows
+        // (_syncBinderModeControls)
         for (const m of BINDER_MODES) {
             const radio = document.getElementById(`export-binder-mode-${m}`);
             if (radio) radio.addEventListener('change', () => this._syncBinderModeControls());
+        }
+        // Simple's Maps and Wiring: at least one is on, so unchecking the
+        // last one checks the other
+        for (const [id, other] of [['simpleMaps', 'wiring'], ['wiring', 'simpleMaps']]) {
+            const box = document.getElementById(`export-binder-${id}`);
+            if (box) box.addEventListener('change', () => this._syncBinderModeControls(box.checked ? null : other));
         }
         // The view: project state, one undo entry, the same POST as the
         // title block's fields - the radios both commit the one field.
@@ -670,9 +706,9 @@ class _Binder {
         tick('export-binder-printer', c.palette === 'printer');
         tick('export-binder-colour', c.palette !== 'printer');
         for (const m of BINDER_MODES) tick(`export-binder-mode-${m}`, c.mode === m);
-        this._syncBinderModeControls();
         for (const m of BINDER_MAPS) tick(`export-binder-side-${m}`, c.maps === m);
         for (const k of BINDER_TICKS) tick(`export-binder-${k}`, c[k]);
+        this._syncBinderModeControls();
         return c;
     }
 
@@ -694,8 +730,8 @@ class _Binder {
     // The choices the dialog opens on: the show's own (project.binder
     // .sheets, written by its last whole-show export) where it has them,
     // else the Binder preferences. { palette, maps, cover, pull, hardware,
-    // wiring, fiber, rigging, saved }, `saved` true when they are the
-    // show's.
+    // simpleMaps, wiring, fiber, rigging, saved }, `saved` true when they
+    // are the show's.
     binderChoices() {
         const own = this._binderStoredChoices(this._binderStored().sheets);
         if (own) return { ...own, saved: true };
@@ -734,6 +770,9 @@ class _Binder {
         for (const k of BINDER_TICKS) out[k] = raw[k] !== false;
         // a show stored before the Facts checkbox: the preference
         if (typeof raw.facts !== 'boolean') out.facts = this._binderFactsPref();
+        // ...and before the Maps checkbox: what its Simple set printed, the
+        // wiring drawings alone or the maps alone
+        if (typeof raw.simpleMaps !== 'boolean') out.simpleMaps = !out.wiring;
         return out;
     }
 
@@ -746,7 +785,18 @@ class _Binder {
             mode: opts.mode === 'simple' ? 'simple' : 'full',
         };
         for (const k of BINDER_TICKS) out[k] = opts[k] !== false;
+        if (opts.simpleMaps == null) out.simpleMaps = !out.wiring;
         return out;
+    }
+
+    // What a Simple set prints of each screen's Power and Data sides: {
+    // maps, wiring }, the two checkboxes, at least one always on. A caller
+    // that names no `simpleMaps` (a set stored before it) gets the one
+    // drawing the Wiring checkbox picked.
+    _bSimpleDraws(opts) {
+        const wiring = (opts || {}).wiring !== false;
+        const maps = (opts || {}).simpleMaps == null ? !wiring : opts.simpleMaps !== false;
+        return { maps: maps || !wiring, wiring };
     }
 
     // A whole-show export's choices written onto the show, with no history
@@ -765,14 +815,23 @@ class _Binder {
 
     // Simple never prints the FACTS sheet (owner, 2026-11-30), so the Facts
     // checkbox is hidden there; its value stands, shown again in Full. The
-    // Wiring checkbox works in both (owner, 2026-12-02: "wiring is an option so
-    // it needs to be tickable"): in Simple, off, each screen's sheets draw
-    // its map in place of the wiring drawing (_bSimpleMapPage). Its one
-    // tooltip says what it does in each.
-    _syncBinderModeControls() {
-        const simple = !!(document.getElementById('export-binder-mode-simple') || {}).checked;
-        const facts = document.getElementById('export-binder-facts-label');
+    // Maps checkbox is the other way round: Full's maps always print, so it
+    // shows in Simple alone, beside Wiring (owner, 2026-12-15: "having it be
+    // two options as opposed to just one is better"). In Simple at least one
+    // of the two is on, or the set would print no Power and no Data sheet:
+    // with both off, `fallback` is checked (the one the user did not just
+    // uncheck), Maps where no one did.
+    _syncBinderModeControls(fallback = null) {
+        const el = (id) => document.getElementById(id);
+        const simple = !!(el('export-binder-mode-simple') || {}).checked;
+        const facts = el('export-binder-facts-label');
         if (facts) facts.style.display = simple ? 'none' : 'flex';
+        const maps = el('export-binder-simpleMaps-label');
+        if (maps) maps.style.display = simple ? 'flex' : 'none';
+        const boxes = [el('export-binder-simpleMaps'), el('export-binder-wiring')];
+        if (simple && boxes[0] && boxes[1] && !boxes[0].checked && !boxes[1].checked) {
+            boxes[fallback === 'wiring' ? 1 : 0].checked = true;
+        }
     }
 
     // The logo row: the preview and Remove when one is set, "None" when not.
@@ -852,7 +911,7 @@ class _Binder {
             // saves the choice at once (setBinderSheet)
             sheet: this.getBinderSheet(),
             palette: printer ? 'printer' : 'colour',
-            // Full, or Simple: a sheet per job for each screen (_bSimplePage)
+            // Full, or Simple: a sheet per job for each screen (_bSimplePrint)
             mode: on('export-binder-mode-simple', false) ? 'simple' : 'full',
             sides: { power: side !== 'data', data: side !== 'power' },
             scope,
@@ -874,6 +933,9 @@ class _Binder {
             // its own map through the Maps choice - is a SCREEN sheet's: on
             // whatever the scope
             wiring: on('export-binder-wiring', true),
+            // Simple's plain Power and Data maps (_bSimpleDraws): Full
+            // prints its maps whatever this says
+            simpleMaps: on('export-binder-simpleMaps', true),
             // the Header/Footer sheets - a screen's header and footer bars, one sheet per
             // screen that has any, or one per group where the Header/Footer
             // tab's Names switch says Group - on whatever the scope
@@ -1487,7 +1549,8 @@ class _Binder {
         for (const k of pages.kinds || []) kinds[k] = (kinds[k] || 0) + 1;
         sendClientLog('export_binder_start', {
             pages: pages.length, palette: opts.palette, scope: opts.scope.kind, sheet: opts.sheet,
-            view: this.getBinderInfo().view, mode: opts.mode === 'simple' ? 'simple' : 'full', kinds, bitmaps,
+            view: this.getBinderInfo().view, mode: opts.mode === 'simple' ? 'simple' : 'full',
+            ...(opts.mode === 'simple' ? { draws: this._bSimpleDraws(opts) } : {}), kinds, bitmaps,
         });
         const response = await fetch('/api/export/pdf-from-pages', {
             method: 'POST',
@@ -1574,11 +1637,16 @@ class _Binder {
     // the pass is made again with the plan in hand until the list stands
     // still. A set whose contents fit is planned once, as it always was.
     _binderDryBook(opts) {
-        let book = this._binderBook(opts, { dry: true });
+        // (what a Simple set chose for each drawing, kept from one pass over
+        // the set to the next, the painted one included: _bSimpleChoose
+        // - and how far each map's lettering reaches past its wall, a
+        // render of its own to find: _bMemberOverhang, _bBoxPowerReach)
+        const memo = new Map([['overhang', new Map()], ['boxReach', new Map()]]);
+        let book = this._binderBook(opts, { dry: true, memo });
         for (let i = 0; i < 4 && book.overviewProbe; i++) {
             const plan = book.pages.map(p => this._bPlanEntry(book, p));
             if (i === 0 && !this._bContentsMove(book, book.overviewProbe, this._bContentsRows(plan))) break;
-            const next = this._binderBook(opts, { dry: true, plan });
+            const next = this._binderBook(opts, { dry: true, plan, memo });
             next.overviewProbe = book.overviewProbe;
             const same = next.pages.length === plan.length
                 && next.pages.every((p, j) => p.number === plan[j].number && p.sheetTitle === plan[j].sheetTitle);
@@ -1595,7 +1663,10 @@ class _Binder {
                  extent: p.extent ? { w: p.extent.w, h: p.extent.h } : null,
                  coverage: Number.isFinite(p.coverage) ? Math.round(p.coverage * 1000) / 1000 : null,
                  names: p.names || null, sides: p.sides || null, halves: p.halves || null,
-                 w: book.sheet.w, h: book.sheet.h, sheet: book.sheet.key,
+                 // (its own: a simple drawing's sheet can be portrait)
+                 w: p.w, h: p.h, sheet: book.sheet.key,
+                 // a simple drawing's candidates, each with its wall
+                 ...(p.tried ? { tried: p.tried } : {}),
                  // the Fiber page's layout: its drawing's columns, the
                  // processors each draws, its tables' columns
                  ...(p.fiber ? { fiber: p.fiber } : {}),
@@ -1613,7 +1684,7 @@ class _Binder {
         const plan = dry.pages.map(p => this._bPlanEntry(dry, p));
         const bitmaps = !run || run.bitmaps !== false;
         const mapLog = [];
-        const book = this._binderBook(o, { dry: false, total: plan.length, plan, bitmaps, mapLog });
+        const book = this._binderBook(o, { dry: false, total: plan.length, plan, bitmaps, mapLog, memo: dry.memo });
         // (each sheet's kind, in order, its plan and its map's bitmap, for
         // the export's log)
         book.records.kinds = plan.map(p => p.kind);
@@ -1631,7 +1702,7 @@ class _Binder {
         const plan = dry.pages.map(p => this._bPlanEntry(dry, p));
         const log = { texts: [], textInfo: [], mapTexts: [], dashes: [] };
         const bitmaps = !!(run && run.bitmaps);
-        const book = this._binderBook(o, { dry: false, total: plan.length, plan, only: index, log, bitmaps });
+        const book = this._binderBook(o, { dry: false, total: plan.length, plan, only: index, log, bitmaps, memo: dry.memo });
         this._binderLastCanvas = book.canvas;
         return { canvas: book.canvas, record: book.records[0] || null,
                  texts: log.texts, textInfo: log.textInfo, mapTexts: log.mapTexts,
@@ -1640,7 +1711,7 @@ class _Binder {
                  bubble: log.bubble || null, titleBlock: log.titleBlock || null,
                  logo: log.logo || null, wiring: log.wiring || null, fiber: log.fiber || null,
                  simple: log.simple || null,
-                 rulerKnockouts: log.rulerKnockouts || [],
+                 rulerKnockouts: log.rulerKnockouts || [], rulers: log.rulers || [], boxTags: log.boxTags || [], boxLines: log.boxLines || [], boxSpans: log.boxSpans || [],
                  // the screen name plates laid over a wiring sheet (_bLayPlates)
                  plates: log.plates || [],
                  viewBand: log.viewBand || null, stage: log.stage || null,
@@ -1687,7 +1758,8 @@ class _Binder {
             scale: sheet.w * sheet.h > SCALE_PX_BUDGET ? 1 : 2,
             dry: !!run.dry, total: run.total || 0, only: run.only, plan: run.plan || null,
             log: run.log || null, bitmaps: !!run.bitmaps,
-            series: {}, seriesOf: {}, views: 0,
+            series: {}, seriesOf: {}, views: 0, memo: run.memo || new Map(),
+            ...(run.memo ? { memberOverhang: run.memo.get('overhang'), boxPowerReach: run.memo.get('boxReach') } : {}),
             pages: [], records: [], canvas, realCtx, measureCtx, ctx: null, page: null,
         };
         book.groups = this._bGroupPlans(opts);
@@ -1742,21 +1814,10 @@ class _Binder {
         // (a screen that cannot fit a circuit prints its power sheet with
         // the note saying why, and no wiring sheet: nothing is wired)
         const simple = opts.mode === 'simple';
+        const drawings = [];        // a Simple set's, printed once their lines have a size
         const emit = (subject, pos, side) => {
-            // SIMPLE: one sheet per side, the wiring drawing with its rulers
-            // over its tables (_bSimplePage) - or, with the Wiring checkbox
-            // off, the side's map in its place (_bSimpleMapPage); a power
-            // side with nothing to wire (a screen that cannot fit a
-            // circuit) keeps its map sheet and the note saying why
-            if (simple) {
-                const ss = subject && this._bSubject(subject);
-                const wall = !ss ? [] : ss.kind === 'layer' ? [ss.layers[0]] : (ss.carriers || ss.layers);
-                const none = side === 'power' && !!wall.length
-                    && !wall.some(l => this._bHasPower(l, (book.list.byScreen || {})[l.id] || {}));
-                if (none) this._bScreenPage(book, subject, pos, side);
-                else this._bSimplePage(book, subject, pos, side, { wiring });
-                return;
-            }
+            // SIMPLE: a side's map, its wiring drawing or both (_bSimpleDrawings)
+            if (simple) { drawings.push(...this._bSimpleDrawings(book, subject, pos, side, opts)); return; }
             this._bScreenPage(book, subject, pos, side);
             // a group's or a member's sheet is wired where any screen of
             // the wall carries circuits (the carrier holds them all)
@@ -1796,7 +1857,10 @@ class _Binder {
         const rig = (screen, pos) => {
             if (opts.rigging === false) return;
             const rp = screen && screen.group_id != null ? rigPlans.get(String(screen.group_id)) : null;
-            const page = (s) => (simple ? this._bSimpleRiggingPage(book, s, pos) : this._bRiggingPage(book, s, pos));
+            const page = (s) => {
+                if (simple) drawings.push(...this._bSimpleDrawings(book, s, pos, 'rigging'));
+                else this._bRiggingPage(book, s, pos);
+            };
             if (rp && rp.mode === 'group') {
                 if (rigLast.get(screen) === rp) page(this._bRigGroupSubject(rp));
                 return;
@@ -1824,6 +1888,7 @@ class _Binder {
             }
             rig(layer, pos);
         }
+        if (drawings.length) this._bSimplePrint(book, drawings);
         // THE FIBER PAGE (owner, 2026-11-03: "just a fiber page if fiber
         // is used. So it can all be shown together processor to
         // breakout"): the show's, right after the screens and before the
@@ -2437,15 +2502,11 @@ class _Binder {
     // another member reading "Cat6 · also on WALL SL", wrapped under its
     // type. A cable nobody gave a length (a TAC, a home run) says "no
     // length" in LENGTH, as the pull sheet says it in Notes.
-    // `width`: the column it is measured in (COL_W by default) - a simple
-    // sheet's band builds it narrower to stand beside a wide table, its
-    // CABLE cells wrapping at their words (_bSimpleBand).
-    _bCableTable(book, s, side, emptyText = null, width = 0) {
+    _bCableTable(book, s, side, emptyText = null) {
         const rows = this._bSubjectRows(book, s, side);
         const crossing = rows.some(r => r.also);
         return this._bTableLines(book, {
             title: 'Cables this screen',
-            ...(width > 0 ? { width } : {}),
             cols: [{ title: 'cable', w: 1.7, ...(crossing ? { list: 2 } : { lend: true }) },
                    { title: 'length', w: 0.7, borrow: 'len' },
                    { title: 'qty', w: 0.6, align: 'right', lend: true }],
@@ -2811,7 +2872,8 @@ class _Binder {
         }
         book.series[series] = (book.series[series] || 0) + 1;
         // the sheet title in caps, as the block and the contents print it
-        const page = { index, number: `${series}.${book.series[series]}`, painting: false, ...spec,
+        const page = { index, number: `${series}.${book.series[series]}`, painting: false,
+                       w: book.geo.W, h: book.geo.H, ...spec,
                        sheetTitle: this._bCaps(spec.sheetTitle || spec.title || '') };
         book.pages.push(page);
         book.page = page;
@@ -2961,14 +3023,45 @@ class _Binder {
         if (page.painting && book.canvas) {
             const rec = {
                 name: page.title, width: book.geo.W, height: book.geo.H,
-                page_size: [book.sheet.pt[0], book.sheet.pt[1]],
+                // (a sheet turned to portrait is a portrait page of the PDF)
+                page_size: book.geo.turned ? [book.sheet.pt[1], book.sheet.pt[0]] : [book.sheet.pt[0], book.sheet.pt[1]],
                 ops: page.ops || [], images: page.images || {},
             };
             if (book.bitmaps) rec.dataUrl = book.canvas.toDataURL('image/png');
             book.records.push(rec);
+            this._bAstray(book, page, rec.ops);
         }
         book.page = null;
         book.ctx = null;
+    }
+
+    // NOTHING DRAWN WITHOUT A PLACE (2026-12-18). A drawing command whose
+    // place or size is no number draws nothing, and a breakout box, its
+    // runs and its name went missing from a Power Wiring sheet with no
+    // word anywhere. Every sheet's display list is read as it closes: any
+    // command with a value that is not a number is a warning in the log,
+    // with the first few, and the sheet is noted in book.records.astray
+    // ({ page, sheet, ops }) for whoever asked for the sheets.
+    _bAstray(book, page, ops) {
+        const bad = (v, depth) => {
+            if (typeof v === 'number') return !Number.isFinite(v);
+            if (!v || typeof v !== 'object' || depth > 2) return false;
+            for (const k in v) if (bad(v[k], depth + 1)) return true;
+            return false;
+        };
+        let n = 0;
+        const first = [];
+        for (const o of ops || []) {
+            if (!bad(o, 0)) continue;
+            n++;
+            if (first.length < 5) first.push({ op: o.op, ...(o.text != null ? { text: String(o.text).slice(0, 60) } : {}) });
+        }
+        if (!n) return;
+        const sheet = page.sheetTitle || page.title || '';
+        (book.records.astray || (book.records.astray = [])).push({ page: page.number, sheet, ops: n });
+        sendClientLog('binder_sheet_astray', { page: page.number, sheet, kind: page.kind || null, ops: n, first },
+                      { level: 'warn', area: 'binder',
+                        msg: `Binder ${sheet}: ${n} drawing command${n === 1 ? '' : 's'} with no place, missing from the sheet` });
     }
 
     // ---- the title block ----------------------------------------------------
@@ -4239,18 +4332,14 @@ class _Binder {
         };
         const lines = [];
         if (spec.title) {
-            const titled = (text) => ({ h: H4_H, head: true, draw: (ctx, x, y, cw) => {
+            lines.push(lines.titleLine = { h: H4_H, head: true, draw: (ctx, x, y, cw) => {
                 const w = tableW(cw);
-                this._bText(book, text, x, y + 30,
+                this._bText(book, spec.title, x, y + 30,
                             { size: SZ.h4, weight: 700, upper: true, maxWidth: w,
                               shrink: !!spec.titleShrink });
                 ctx.fillStyle = RULE;
                 ctx.fillRect(x, y + H4_H - 6, w, 2);
             } });
-            lines.push(lines.titleLine = titled(spec.title));
-            // (the same title saying it continues, for a caller that heads
-            // a continued column so - a simple sheet's band)
-            lines.contTitleLine = titled(`${spec.title} (cont.)`);
         }
         // `note`: one line of the table's own text under its title ("Also
         // on BK RACK"), repeated with the head where the block continues.
@@ -5139,7 +5228,7 @@ class _Binder {
         const rest = [];
         const queue = blocks.filter(b => b && (b.lines || []).length)
             .map(b => ({ lines: b.lines.slice(), contHeads: b.contHeads || b.lines.contHeads || null,
-                         minW: this._bBlockMinW(b), whole: !!b.whole }));
+                         minW: this._bBlockMinW(b) }));
         while (queue.length) {
             const block = queue[0];
             // the lines a continuation starts with: a table's own list
@@ -5149,9 +5238,7 @@ class _Binder {
             const total = block.lines.reduce((s, l) => s + l.h, 0);
             if (!col && !open()) break;
             let y = col.items.length ? col.h + BLOCK_GAP : 0;
-            // (`whole`: a block that stays in one column wherever a column
-            // can hold it - the simple sheet's multis)
-            if ((block.lines.length <= wholeUnder || (block.whole && total <= colH)) && y + total > colH) {
+            if (block.lines.length <= wholeUnder && y + total > colH) {
                 if (!open()) break;
                 continue;
             }
@@ -5784,7 +5871,10 @@ class _Binder {
     // in caps over a short rule beside it. `note` (a data sheet's
     // _bDataCableNote, "Port cables: etherCON") is one line under the
     // rule, inside the bubble's room (BUBBLE_H), no wider than `room`.
-    _bViewBubble(book, number, name, x, y, note = null, room = null) {
+    // `right`: a line of words at the room's right edge, level with the name
+    // or, where the name leaves it too little, with the note under it
+    // (_bSimpleProcLine); wrapped onto both where neither holds it whole.
+    _bViewBubble(book, number, name, x, y, note = null, room = null, right = null) {
         const ctx = book.ctx;
         const r = 34;
         const cx = x + r, cy = y + r + 4;
@@ -5818,10 +5908,32 @@ class _Binder {
             const maxWidth = Math.max(240, (Number.isFinite(room) ? room : Infinity) - (nx - x));
             noteText = this._bText(book, note, nx, cy + 44, { size: SZ.foot, weight: 400, maxWidth, shrink: true });
         }
+        let said = null;
+        if (right && Number.isFinite(room)) {
+            const edge = x + room, o = { size: SZ.cell, weight: 400 };
+            const w = this._bTextWidth(book, right, o);
+            const free = [edge - (nx + ruleW) - COL_GAP,
+                          edge - (nx + (noteText ? this._bTextWidth(book, noteText, { size: SZ.foot, weight: 400 }) : 0)) - COL_GAP];
+            const ys = [cy + 2, cy + 44];
+            const at = free.findIndex(f => w <= f);
+            const lines = at >= 0 ? [[right, ys[at], free[at]]]
+                : this._bCellLines(book, right, SZ.cell, 400, Math.max(1, Math.min(...free)), 2, false)
+                    .map((t, i) => [t, ys[i], free[i]]);
+            for (const [t, ty, f] of lines) {
+                this._bText(book, t, edge, ty, { ...o, align: 'right', maxWidth: Math.max(1, f), shrink: true, log: false });
+            }
+            if (book.log && book.page && book.page.painting) {
+                book.log.texts.push(right);
+                if (book.log.textInfo) book.log.textInfo.push({ text: right, size: SZ.cell, weight: 400 });
+                const widest = Math.max(...lines.map(([t]) => this._bTextWidth(book, t, o)));
+                said = { text: right, x: edge - widest, y: lines[0][1] - SZ.cell * 0.74, w: widest,
+                         h: lines[lines.length - 1][1] - lines[0][1] + SZ.cell * 0.8 };
+            }
+        }
         if (book.log && book.page && book.page.painting) {
             const [px, py] = this._bLogXY(book, cx, cy);
             book.log.bubble = { number, name: label, note: noteText, x: px, y: py,
-                                r: r * (book.fill ? book.fill.s : 1) };
+                                r: r * (book.fill ? book.fill.s : 1), ...(said ? { right: said } : {}) };
         }
     }
 
@@ -6263,7 +6375,9 @@ class _Binder {
         const layer = subject.layers[0];
         // the gutters: the rulers' and the brackets' room by default; a
         // caller that draws neither (the wiring sheet) passes its own
-        let G = gutter || MAP_GUTTER;
+        // (or an area that names its own, a simple map's)
+        let G = gutter || area.gutter || MAP_GUTTER;
+        book.bracketBase = area.gutter ? BR_BASE_SIMPLE : BR_BASE;
         const S = this._bMapScale(book) * ((book.fill && book.fill.s) || 1);
         const canvases = (this.project && Array.isArray(this.project.canvases)) ? this.project.canvases : [];
         const saved = {
@@ -6362,10 +6476,8 @@ class _Binder {
             // of its own instead, and a member's sheet its own boxes only.
             r.boxPowerOff = !!gutter;
             r.boxPowerOnly = subject.kind === 'member' ? new Set([layer.id]) : null;
-            const tagReach = gutter ? NO_OVERHANG : this._bBoxPowerReach(book, subject, view, ws, wall);
-            over = { left: Math.max(over.left, tagReach.left), right: Math.max(over.right, tagReach.right),
-                     top: Math.max(over.top, tagReach.top), bottom: Math.max(over.bottom, tagReach.bottom) };
-            const fw = ww + over.left + over.right, fh = wh + over.top + over.bottom;
+            const over0 = over, G0 = G, inner0 = inner;
+            let fw = 0, fh = 0, tagReach = NO_OVERHANG;
             // A power map's brackets (_bBoxBrackets) get the room they
             // need: where a deep stack or a crowded side will not fit the
             // gutter even at its closest step, the gutter grows that side
@@ -6380,20 +6492,78 @@ class _Binder {
             // past the height the sheet's layout gave the map (hCap).
             let bracketCompact = 0;
             let bracketFit = null;
-            if (!gutter && view === 'power' && book.list) {
-                const fit = this._bBracketGutter(book, subject, layer, wall, local, area, G, ww, wh, over);
-                bracketCompact = fit.compact;
-                bracketFit = fit;
-                if (fit.G !== G || fit.hCap) {
-                    G = fit.G;
-                    inner = { x: area.x + G.left, y: area.y + G.top, w: area.w - G.left - G.right,
-                              h: (Number.isFinite(area.h) ? area.h : Infinity) - G.top - G.bottom };
-                    if (fit.hCap) inner.h = Math.min(inner.h, fit.hCap - G.top - G.bottom);
+            let zoom = 0;
+            const roomOf = (g) => ({ x: area.x + g.left, y: area.y + g.top, w: area.w - g.left - g.right,
+                                     h: (Number.isFinite(area.h) ? area.h : Infinity) - g.top - g.bottom });
+            const frame = () => {
+                over = { left: Math.max(over0.left, tagReach.left), right: Math.max(over0.right, tagReach.right),
+                         top: Math.max(over0.top, tagReach.top), bottom: Math.max(over0.bottom, tagReach.bottom) };
+                fw = ww + over.left + over.right;
+                fh = wh + over.top + over.bottom;
+                G = G0;
+                inner = inner0;
+                // (the rulers stand in the tags' own gap: the gutter over
+                // the wall is not theirs any more)
+                if (r.boxTagGap && tagReach.top > 0 && G.top > TAG_GUTTER) {
+                    G = { ...G, top: TAG_GUTTER };
+                    inner = roomOf(G);
                 }
+                if (!gutter && view === 'power' && book.list) {
+                    const fit = this._bBracketGutter(book, subject, layer, wall, local, area, G, ww, wh, over);
+                    bracketCompact = fit.compact;
+                    bracketFit = fit;
+                    if (fit.G !== G || fit.hCap) {
+                        G = fit.G;
+                        inner = roomOf(G);
+                        if (fit.hCap) inner.h = Math.min(inner.h, fit.hCap - G.top - G.bottom);
+                    }
+                }
+                // One zoom for both axes - the wall is never scaled
+                // non-uniformly: it fits the area, and never past the cap.
+                zoom = Math.min(inner.w / fw, inner.h / fh, MAP_ZOOM_CAP);
+            };
+            // THE RULERS BY THE WALL (owner, 2026-12-16: "the hash numbering
+            // of the panels should be under the XD marking not above it at
+            // the top"): the breakout boxes' tags stand off the wall by the
+            // room the rulers take on paper (canvas-power.js boxTagGap, in
+            // the wall's own units), so the gap follows the zoom and the
+            // zoom the gap. Not over a map that draws its multi bands there,
+            // whose own leg ruler names the columns.
+            r.boxTagGap = r.boxTagClear = null;
+            if (!gutter) tagReach = this._bBoxPowerReach(book, subject, view, ws, wall);
+            frame();
+            // (the cabinets in the wall's own units, as the sheet draws them)
+            const inWall = { mirrored, swapOf: (l) => { const fr = turns.get(l || layer); return !!(fr && fr.swap); },
+                             rect: (px, py, pw, ph, on) => {
+                                 const q = local(px, py, pw, ph, on || layer);
+                                 return { ...q, x: q.x - wall.x, y: q.y - wall.y };
+                             } };
+            let ruled = !subject.layers.some(l => l.showSocaBrackets === true) && (tagReach.top > 0 || tagReach.left > 0);
+            // The line along the wall's edge over the columns a box feeds is a
+            // quarter of the label size thick: the rulers start right past it
+            // where that is more than the room they leave by the wall.
+            const size = Math.max(12, ...subject.layers.map(l => l.powerLabelSize || 14));
+            const lift = () => Math.max(0, 0.25 * size * zoom - 9);
+            const near = tagReach;
+            for (let i = 0; ruled && i < 4; i++) {
+                const had = r.boxTagGap;
+                const need = { top: (COL_RULER_H + 12 + lift()) / zoom, left: (this._bRulerBand(book, subject).left + lift()) / zoom };
+                if (had && had.top >= need.top && (!(tagReach.left > 0) || had.left >= need.left)) break;
+                // (in steps of a twentieth, so one layout's is another's)
+                const step = (v) => Math.pow(1.05, Math.ceil(Math.log(v) / Math.log(1.05) - 1e-9));
+                r.boxTagGap = { top: step(need.top), left: tagReach.left > 0 ? step(need.left) : 0 };
+                r.boxTagClear = this._bRulerClear(book, subject, inWall, (COL_RULER_H + 12 + lift()) / r.boxTagGap.top);
+                tagReach = this._bBoxPowerReach(book, subject, view, ws, wall);
+                frame();
             }
-            // One zoom for both axes - the wall is never scaled
-            // non-uniformly: it fits the area, and never past the cap.
-            const zoom = Math.min(inner.w / fw, inner.h / fh, MAP_ZOOM_CAP);
+            // (tags that kept to the wall, and left no such room: the rulers
+            // stand past them)
+            if (ruled && tagReach.top > 0 && tagReach.top <= near.top + 0.01 && r.boxTagGap.top > size * 0.65) {
+                ruled = false;
+                r.boxTagGap = r.boxTagClear = null;
+                tagReach = this._bBoxPowerReach(book, subject, view, ws, wall);
+                frame();
+            }
             const drawW = wall.w * zoom, drawH = wall.h * zoom;
             const reach = { left: over.left * zoom, right: over.right * zoom,
                             top: over.top * zoom, bottom: over.bottom * zoom };
@@ -6422,6 +6592,8 @@ class _Binder {
                 // (_bBracketGutter)
                 bracketCompact,
                 bracketFit,
+                // how far the rulers stand off the wall past their own gap
+                rulerLift: { top: ruled && tagReach.top > 0 ? lift() : 0, left: ruled && tagReach.left > 0 ? lift() : 0 },
                 // what a box of ink (sheet units) has to clear to stay on the
                 // sheet: everything is kept but on a member's sheet, which
                 // keeps its own wall and gutters and none of another member's
@@ -6567,18 +6739,30 @@ class _Binder {
                         cx.setTransform(1, 0, 0, 1, 0, 0);
                         cx.globalCompositeOperation = 'destination-out';
                         cx.fillStyle = '#000000';
-                        // a peer's wall a little past its edge (the outline the
-                        // renderer strokes round it), never into this member's
-                        cx.save();
-                        cx.beginPath();
-                        cx.rect(0, 0, c.width, c.height);
-                        cx.rect(...px(geo.wall));
-                        cx.clip('evenodd');
-                        const m = 24;
+                        // a peer's wall, its outline, and what hangs a little
+                        // past its edge, never into this member's. Nor into
+                        // the room straight over, under or beside this
+                        // member's own wall, where its breakout boxes' tags
+                        // and their lines stand: there the peer's wall and its
+                        // outline alone (2026-12-16: the line along the wall's
+                        // edge stopped short next to the other member).
+                        const w = geo.wall;
                         for (const pr of cut.peers) {
-                            cx.fillRect(...px({ x: pr.x - m, y: pr.y - m, w: pr.w + 2 * m, h: pr.h + 2 * m }));
+                            const aside = pr.x + pr.w <= w.x + 1 || pr.x >= w.x + w.w - 1;
+                            const above = pr.y + pr.h <= w.y + 1 || pr.y >= w.y + w.h - 1;
+                            for (const [m, own] of [[2, [w]],
+                                [24, [w, ...(aside ? [{ ...w, y: area.y, h: used.h }] : []), ...(above ? [{ ...w, x: area.x, w: used.w }] : [])]]]) {
+                                cx.save();
+                                for (const o of own) {
+                                    cx.beginPath();
+                                    cx.rect(0, 0, c.width, c.height);
+                                    cx.rect(...px(o));
+                                    cx.clip('evenodd');
+                                }
+                                cx.fillRect(...px({ x: pr.x - m, y: pr.y - m, w: pr.w + 2 * m, h: pr.h + 2 * m }));
+                                cx.restore();
+                            }
                         }
-                        cx.restore();
                         cx.globalCompositeOperation = 'destination-in';
                         cx.fillRect(...px(cut.keep));
                         cx.restore();
@@ -6589,10 +6773,25 @@ class _Binder {
                     geo.astride = astride.map(b => ({ x: area.x + b.x / S, y: area.y + b.y / S,
                                                       w: b.w / S, h: b.h / S }));
                 }
+                if (book.log) {
+                    // the breakout boxes' tags and their lines to the wall,
+                    // where they stand on the sheet
+                    const items = (r._boxPowerPlan && r._boxPowerPlan.items) || [];
+                    const lineAt = (f) => {
+                        const a = toPage(f[0] - ws.wx, f[1] - ws.wy), b = toPage(f[2] - ws.wx, f[3] - ws.wy);
+                        return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
+                    };
+                    book.log.boxLines = items.filter(it => it.feed).map(it => lineAt(it.feed));
+                    // ...and those along the wall's edge
+                    book.log.boxSpans = items.filter(it => it.spanLine).map(it => lineAt(it.spanLine));
+                    book.log.boxTags = boxes.filter(b => b && b.kind === 'box').map(b => ({ text: b.text,
+                        x: area.x + b.x / S, y: area.y + b.y / S, w: b.w / S, h: b.h / S }));
+                }
                 if (probe) {
                     let minY = Infinity, minX = Infinity;
                     for (const b of boxes) {
-                        if (!b) continue;
+                        // (a breakout box's tag stands past the rulers)
+                        if (!b || (ruled && b.kind === 'box')) continue;
                         if (cut && !geo.keep({ x: area.x + b.x / S, y: area.y + b.y / S,
                                                w: (b.w || 0) / S, h: (b.h || 0) / S })) continue;
                         if (typeof b.y === 'number') minY = Math.min(minY, b.y);
@@ -6624,6 +6823,7 @@ class _Binder {
             r.binderNoBadge = saved.noBadge;
             r.boxPowerOff = false;
             r.boxPowerOnly = null;
+            r.boxTagGap = r.boxTagClear = null;
             r.renderStages = saved.stages;
             r.printerMode = saved.printer;
             r.riggingTopRoom = saved.rigRoom;
@@ -6704,7 +6904,8 @@ class _Binder {
         if (view !== 'power' || !this.project || !this.project.boxPower || typeof r._planBoxPower !== 'function'
                 || !this.boxPowerPlacements().length) return NO_OVERHANG;
         const memo = book.boxPowerReach || (book.boxPowerReach = new Map());
-        const key = `${subject.kind}|${subject.member ? subject.member.id : subject.layers.map(l => l.id).join(',')}`;
+        const gap = r.boxTagGap ? `|${r.boxTagGap.top.toFixed(2)},${r.boxTagGap.left.toFixed(2)}` : '';
+        const key = `${subject.kind}|${subject.member ? subject.member.id : subject.layers.map(l => l.id).join(',')}${gap}`;
         if (memo.has(key)) return memo.get(key);
         const { tags } = this._bProbeMap(book, view, ws, wall);
         const over = { ...NO_OVERHANG };
@@ -6851,13 +7052,18 @@ class _Binder {
     // and numbered from the front's left (from the right on a Back view,
     // where the front's first column is drawn), the top row 1.
     _bRulersAcross(book, layers, geo) {
+        const spans = this._bSpansAcross(layers, geo);
+        if (spans) this._bRulersDraw(book, geo, spans.cols, spans.rows);
+    }
+
+    _bSpansAcross(layers, geo) {
         const rects = [];
         for (const l of layers) {
             for (const p of (l.panels || [])) {
                 if (p && !p.hidden) rects.push(geo.rect(p.x, p.y, p.width, p.height, l));
             }
         }
-        if (!rects.length) return;
+        if (!rects.length) return null;
         const gather = (lo, size) => {
             const tol = Math.max(1, Math.min(...rects.map(size)) / 2);
             const sorted = rects.slice().sort((a, b) => (lo(a) + size(a) / 2) - (lo(b) + size(b) / 2));
@@ -6877,7 +7083,7 @@ class _Binder {
         if (geo.mirrored) xs.reverse();
         const cols = new Map(xs.map((c, i) => [i, { x1: c.a, x2: c.b }]));
         const rows = new Map(gather(r => r.y, r => r.h).map((c, i) => [i, { y1: c.a, y2: c.b }]));
-        this._bRulersDraw(book, geo, cols, rows);
+        return { cols, rows };
     }
 
     // The rulers (numbering "2"): every column ticked above the wall, every
@@ -6885,8 +7091,13 @@ class _Binder {
     // the left. Positions come from the cabinets themselves, so a half
     // tile or a rotated member is numbered where it draws.
     _bRulers(book, layer, geo) {
+        const spans = this._bSpansOf(layer, geo);
+        if (spans) this._bRulersDraw(book, geo, spans.cols, spans.rows);
+    }
+
+    _bSpansOf(layer, geo) {
         const panels = (layer.panels || []).filter(p => p && !p.hidden);
-        if (!panels.length) return;
+        if (!panels.length) return null;
         // A picture turned a quarter on this sheet (the turn its map was
         // painted with, geo.swapOf) runs the wall's rows across the sheet
         // and its columns down it: each ruler numbers the cabinets
@@ -6904,7 +7115,27 @@ class _Binder {
             if (!rr) rows.set(rk, { y1: rc.y, y2: rc.y + rc.h });
             else { rr.y1 = Math.min(rr.y1, rc.y); rr.y2 = Math.max(rr.y2, rc.y + rc.h); }
         }
-        this._bRulersDraw(book, geo, cols, rows);
+        return { cols, rows };
+    }
+
+    // The columns a ruler numbers: every fifth and the two at its ends.
+    _bRuledCols(cols) {
+        const keys = [...cols.keys()].sort((a, b) => a - b);
+        return new Set(keys.filter((k, i) => (k + 1) % 5 === 0 || i === 0 || i === keys.length - 1));
+    }
+
+    // WHERE THE RULERS' NUMBERS STAND, along the wall's top and its left edge
+    // in `geo`'s own units (`zoom` of them to the sheet's), so no line from a
+    // breakout box's tag down to the wall strikes one (canvas-power.js
+    // boxTagClear): { top: [[x1, x2]], left: [[y1, y2]] }.
+    _bRulerClear(book, subject, geo, zoom) {
+        const spans = subject.kind === 'group' ? this._bSpansAcross(subject.layers, geo) : this._bSpansOf(subject.layers[0], geo);
+        if (!spans) return null;
+        book.measureCtx.font = this._bFont(SZ.ruler, 700);
+        const across = (k) => book.measureCtx.measureText(String(k + 1)).width / zoom / 2;
+        const ruled = this._bRuledCols(spans.cols);
+        return { top: [...spans.cols].filter(([k]) => ruled.has(k)).map(([k, c]) => [(c.x1 + c.x2) / 2 - across(k), (c.x1 + c.x2) / 2 + across(k)]),
+                 left: [...spans.rows.values()].map(r => [(r.y1 + r.y2 - SZ.ruler / zoom) / 2, (r.y1 + r.y2 + SZ.ruler / zoom) / 2]) };
     }
 
     // The ticks and numbers for `cols` / `rows` (index -> sheet span), the
@@ -6916,7 +7147,8 @@ class _Binder {
         // Above the map's OWN lettering, never through it. geo.mapInkTop is
         // the highest thing the map drew, in sheet units; on a data sheet
         // nothing stands above the wall and this is the wall's top as before.
-        const top = Math.min(geo.wall.y,
+        const lift = geo.rulerLift || { top: 0, left: 0 };
+        const top = Math.min(geo.wall.y - lift.top - (lift.top ? 4 : 0),
                              typeof geo.mapInkTop === 'number' ? geo.mapInkTop - 4
                                                                : geo.wall.y);
         // ...and inside the drawing area, never over its head rule. The
@@ -6942,6 +7174,13 @@ class _Binder {
         // on either side of it.
         const knock = Array.isArray(geo.knockout) ? geo.knockout : [];
         const number = (text, x, y, align) => {
+            if (book.log && book.page && book.page.painting) {
+                // (each number's place, for the sheet's log)
+                book.measureCtx.font = this._bFont(SZ.ruler, 700);
+                const w = book.measureCtx.measureText(text).width;
+                (book.log.rulers || (book.log.rulers = [])).push({ text,
+                    x: align === 'right' ? x - w : align === 'center' ? x - w / 2 : x, y: y - SZ.ruler * 0.74, w, h: SZ.ruler * 0.74 });
+            }
             if (knock.length) {
                 book.measureCtx.font = this._bFont(SZ.ruler, 700);
                 const w = book.measureCtx.measureText(text).width;
@@ -6961,10 +7200,11 @@ class _Binder {
         ctx.strokeStyle = INK;
         ctx.lineWidth = 2;
         ctx.setLineDash([]);
-        if (roomForCols) colKeys.forEach((k, i) => {
+        const ruled = this._bRuledCols(cols);
+        if (roomForCols) colKeys.forEach((k) => {
             const c = cols.get(k);
             const cx = (c.x1 + c.x2) / 2;
-            const bold = (k + 1) % 5 === 0 || i === 0 || i === colKeys.length - 1;
+            const bold = ruled.has(k);
             ctx.beginPath();
             ctx.moveTo(cx, top - 6);
             ctx.lineTo(cx, top - (bold ? 22 : 14));
@@ -6981,7 +7221,7 @@ class _Binder {
         // Beside the map's own lettering, never through it: a label disc on
         // the first column overhangs the wall's left edge, and the row ticks
         // were being drawn straight across it.
-        let left = Math.min(geo.wall.x,
+        let left = Math.min(geo.wall.x - lift.left - (lift.left ? 4 : 0),
                             typeof geo.mapInkLeft === 'number' ? geo.mapInkLeft - 4
                                                                : geo.wall.x);
         // ...and never left of the map's own room: a label box the render
@@ -7092,8 +7332,8 @@ class _Binder {
                 const mid = (ya + yb) / 2 + (b.shift || 0);
                 const dir = side === 'R' ? 1 : -1;
                 const x = side === 'R'
-                    ? geo.wall.x + geo.wall.w + reach.right + BR_BASE.R + depth * step.R
-                    : geo.wall.x - reach.left - BR_BASE.L - depth * step.L;
+                    ? geo.wall.x + geo.wall.w + reach.right + L.base.R + depth * step.R
+                    : geo.wall.x - reach.left - L.base.L - depth * step.L;
                 this._bInkCount(book, 'gutter brackets');
                 ctx.strokeStyle = INK;
                 ctx.lineWidth = 3;
@@ -7147,7 +7387,7 @@ class _Binder {
             let kx, ky;
             if (key.place === 'R') {
                 const R = L.placed.R.length
-                    ? BR_BASE.R + L.depth.R * step.R + L.off + L.thick.R : 0;
+                    ? L.base.R + L.depth.R * step.R + L.off + L.thick.R : 0;
                 kx = geo.wall.x + geo.wall.w + reach.right + R + KEY_GAP;
                 ky = geo.wall.y;
             } else {
@@ -7893,7 +8133,7 @@ class _Binder {
                 }
             }
         }
-        return { placed, thick, depth, compact, tick: geom.tick, off: geom.off };
+        return { placed, thick, depth, compact, tick: geom.tick, off: geom.off, base: book.bracketBase || BR_BASE };
     }
 
     // The depth step on a side of this layout (_bBracketLayout) inside
@@ -7906,7 +8146,7 @@ class _Binder {
         const min = layout.tick + layout.off + T + 3;
         const full = Math.max(BR_STEP, min);
         if (!D || !Number.isFinite(avail)) return full;
-        const fit = (avail - BR_BASE[side] - layout.off - T - BR_MARGIN) / D;
+        const fit = (avail - layout.base[side] - layout.off - T - BR_MARGIN) / D;
         // (short of even the closest step - the gutter could not grow that
         // far - the sheet's edge wins over the ticks' clearance)
         return fit >= min ? Math.min(full, fit) : Math.max(0, fit);
@@ -7917,7 +8157,7 @@ class _Binder {
     _bBracketNeed(layout, side) {
         if (!layout.placed[side].length) return 0;
         const T = layout.thick[side];
-        return BR_BASE[side] + layout.depth[side] * (layout.tick + layout.off + T + 3) + layout.off + T + BR_MARGIN;
+        return layout.base[side] + layout.depth[side] * (layout.tick + layout.off + T + 3) + layout.off + T + BR_MARGIN;
     }
 
     // ---- the screen sheets --------------------------------------------------
@@ -7966,7 +8206,7 @@ class _Binder {
     // on label"), from 1 on a screen of its own - and on power the
     // brackets outside the wall. The Full map sheet paints it so, and a
     // simple sheet with its Wiring checkbox off paints the same
-    // (_bSimpleMapPage). The map's geometry, or null.
+    // (_bSimpleMap). The map's geometry, or null.
     _bScreenMap(book, target, view, area) {
         const s = this._bSubject(target);
         const layer = s.layers[0];
@@ -8103,9 +8343,7 @@ class _Binder {
         }, this._bRiggingBlocks(book, s));
     }
 
-    // `o.notesOnly` (the simple sheet, which counts the bars its own way,
-    // _bSimpleBarTotals): the notes alone.
-    _bRiggingBlocks(book, target, o = {}) {
+    _bRiggingBlocks(book, target) {
         const layers = this._bSubject(target).layers;
         const list = (l, field) => (Array.isArray(l[field]) ? l[field] : []);
         // The corner pieces on each side, by the panels each covers (one
@@ -8117,30 +8355,11 @@ class _Binder {
         const rows = [['Header', layers.map(l => list(l, 'riggingBars'))],
                       ['Footer', layers.map(l => list(l, 'riggingFooterBars'))]]
             .filter(([word, lists]) => lists.some(bars => bars.length) || Object.keys(corner[word]).length);
-        // Rows that no longer fit their wall say so above the tables, the
-        // way a screen that cannot fit a circuit does; a row across a
-        // group's seam once.
-        const seen = new Set();
-        const misfits = layers.flatMap(l => this.riggingMisfits(l))
-            .filter(m => !seen.has(m.key) && seen.add(m.key));
-        const notes = misfits.length ? [{ lines: this._bTableLines(book, {
-            title: 'Bars no longer fit',
+        const notes = this._bRiggingNotes(target).map(n => ({ lines: this._bTableLines(book, {
+            title: n.title,
             cols: [{ title: 'note', w: 1, list: 6, words: true }],
-            rows: misfits.map(m => ({ cells: [this.riggingMisfitLine(m, layers.length > 1)] })),
-        }) }] : [];
-        // A sheet of one grouped screen: the bars that cross a seam onto a
-        // neighbor, and the sheet that counts each (the screen it starts on).
-        const shared = layers.length === 1 && typeof this.riggingSharedBarsOf === 'function'
-            ? this.riggingSharedBarsOf(layers[0]) : [];
-        if (shared.length) {
-            const name = (l) => l.name || `Screen ${l.id}`;
-            notes.push({ lines: this._bTableLines(book, {
-                title: 'Bars across screens',
-                cols: [{ title: 'note', w: 1, list: 6, words: true }],
-                rows: shared.map(s => ({ cells: [`A ${RiggingMath.sizeWord(s.size).toLowerCase()} ${s.kind} bar runs from ${name(s.from)} onto ${name(s.to)}. It is counted on ${name(s.owner)}.`] })),
-            }) });
-        }
-        if (o.notesOnly) return notes;
+            rows: n.rows.map(text => ({ cells: [text] })),
+        }) }));
         const blocks = rows.map(([word, lists]) => {
             const { total, bySize } = RiggingMath.tally(lists.filter(bars => bars.length));
             const kind = word === 'Footer' ? 'footer' : 'header';
@@ -8161,6 +8380,30 @@ class _Binder {
             }) };
         });
         return [...notes, ...blocks];
+    }
+
+    // What a Header/Footer sheet has to say over its tables - or, in Simple,
+    // under its drawing: [{ title, rows: [sentence] }].
+    _bRiggingNotes(target) {
+        const layers = this._bSubject(target).layers;
+        const notes = [];
+        // Rows that no longer fit their wall say so, the way a screen that
+        // cannot fit a circuit does; a row across a group's seam once.
+        const seen = new Set();
+        const misfits = layers.flatMap(l => this.riggingMisfits(l))
+            .filter(m => !seen.has(m.key) && seen.add(m.key));
+        if (misfits.length) {
+            notes.push({ title: 'Bars no longer fit', rows: misfits.map(m => this.riggingMisfitLine(m, layers.length > 1)) });
+        }
+        // A sheet of one grouped screen: the bars that cross a seam onto a
+        // neighbor, and the sheet that counts each (the screen it starts on).
+        const shared = layers.length === 1 && typeof this.riggingSharedBarsOf === 'function'
+            ? this.riggingSharedBarsOf(layers[0]) : [];
+        if (shared.length) {
+            const name = (l) => l.name || `Screen ${l.id}`;
+            notes.push({ title: 'Bars across screens', rows: shared.map(s => `A ${RiggingMath.sizeWord(s.size).toLowerCase()} ${s.kind} bar runs from ${name(s.from)} onto ${name(s.to)}. It is counted on ${name(s.owner)}.`) });
+        }
+        return notes;
     }
 
     // The band over a multi's circuits: "SR1 · Multi 208 · 125' · 6
@@ -8264,19 +8507,19 @@ class _Binder {
             for (const s of this.getSocaPlan(layer)) {
                 if (assign[s.soca] !== distroId) continue;
                 members.push({ layer, s: listed ? { ...s, legs: s.legs.map(l => (listed.has(`${layer.id}:${l.circuit}`)
-                    ? l : { ...l, watts: 0 })) } : s });
+                    ? l : { ...l, watts: 0, ...(l.wattsAvg != null ? { wattsAvg: 0 } : {}) })) } : s });
             }
         }
-        return this.boxFeedLegAmps(distro, members);
+        // each circuit at the figure it counts at in the distro's LEGS
+        // line: its average where it reads at average (owner, 2026-12-17)
+        return this.boxFeedLegAmps(distro, members, null, true);
     }
 
     // `target` is a screen or a sheet subject (_bSubject): a group's sheet
     // lists every member's multis and reads the group's figures; a member's
     // lists the circuits on its cabinets, each crossing one saying where the
     // rest of it is, and reads its own.
-    // `o.rows` (the simple sheet): a ROWS column - the rows each circuit
-    // feeds (_bCircuitRows) - in place of CABLE.
-    _bPowerBlocks(book, target, scr, o = {}) {
+    _bPowerBlocks(book, target, scr) {
         const s = this._bSubject(target);
         const layer = s.layers[0];
         const grouped = s.kind !== 'layer';
@@ -8307,7 +8550,7 @@ class _Binder {
                 if (bx) crossing = true;
                 const named = [c.label, where, bx].filter(Boolean).join(' · ');
                 rows.push({ cells: [named, String(c.tail), this._bNum(c.tiles, 0),
-                                    amps, o.rows ? this._bCircuitRows(s, carrier, c.num) : (c.cable || '')] });
+                                    amps, c.cable || ''] });
             }
         }
         // a screen that cannot fit a circuit - or a group routed as one
@@ -8324,23 +8567,8 @@ class _Binder {
             // a crossing circuit's "· also on …" wraps under its name
             const cols = [{ title: 'circuit', w: 1.5, ...(crossing ? { list: 2 } : {}) }, { title: 'no.', w: 0.6, align: 'right' },
                           { title: 'panels', w: 0.8, align: 'right' }, { title: 'amps', w: 0.8, align: 'right' },
-                          o.rows ? { title: 'rows', w: 0.9 } : { title: 'cable', w: 1.4 }];
-            if (o.rows) {
-                // The simple sheet: a block per multi, each kept whole in a
-                // column of its sheet's band (`whole`, _bPack) - a multi is
-                // never split between two columns unless it is taller than
-                // one - the first under the CIRCUITS title.
-                const parts = [];
-                for (const r of rows) {
-                    if (r.band !== undefined || !parts.length) parts.push([]);
-                    parts[parts.length - 1].push(r);
-                }
-                parts.forEach((part, i) => blocks.push({ whole: true, lines: this._bTableLines(book, {
-                    title: i ? '' : 'Circuits', bandsLead: true, cols, rows: part,
-                }) }));
-            } else {
-                blocks.push({ lines: this._bTableLines(book, { title: 'Circuits', bandsLead: true, cols, rows }) });
-            }
+                          { title: 'cable', w: 1.4 }];
+            blocks.push({ lines: this._bTableLines(book, { title: 'Circuits', bandsLead: true, cols, rows }) });
         }
         // The breakout boxes its circuits power (app-box-power.js): each
         // box, where it is fed, its watts and its cable; a chain link says
@@ -8356,9 +8584,7 @@ class _Binder {
         }
         // Cables this screen (power side): nothing to list where it cannot
         // fit, and it says why rather than "no cables typed".
-        blocks.push({ lines: this._bCableTable(book, s, 'power', cannot ? 'no circuits, cannot fit' : null),
-                      rebuild: (w) => ({ lines: this._bCableTable(book, s, 'power',
-                                                                  cannot ? 'no circuits, cannot fit' : null, w) }) });
+        blocks.push({ lines: this._bCableTable(book, s, 'power', cannot ? 'no circuits, cannot fit' : null) });
         // (no FACTS here: the screen's figures and its warnings are a
         // row of the set's one FACTS sheet, _bFactsPage - owner, 2026-11-18:
         // "i dont think we need facts on all screens. maybe just an
@@ -8849,11 +9075,9 @@ class _Binder {
         // an end on it carries only what is the PORT'S OWN, its extension
         // from the fan-out to the panel (blank with none); an end that is not
         // on a snake reads its whole run, because no heading said it.
-        // A placed end with nothing typed says "etherCON no length"
-        // (`at`, its socket - runText), the way CABLES THIS SCREEN does.
-        const runOf = (c, headed, at) => (headed
-            ? (snakeId(c) ? (c.ext != null ? `+${this.cableText(c.ext, '', 'data')}` : '') : this.runText(c, at))
-            : this.runText(c, at));
+        // An end with no home run typed is an empty cell.
+        const runOf = (c, headed) => (headed && snakeId(c)
+            ? (c.ext != null ? `+${this.cableText(c.ext, '', 'data')}` : '') : this.runText(c));
         const partnered = new Set();
         let split = false;
         for (const { carrier, run, also } of runs) {
@@ -8906,8 +9130,7 @@ class _Binder {
             }
             group(b, `${snakeId(cable)}|${snakeId(backupCable)}`, cable, backupCable).ports.push({
                 label: run.label, also, out, cable, panels: panelsText,
-                at: { cardId: placed.cardId, port: placed.port },
-                back: end ? { label: end.label || '', out: end.shortSocket, cable: backupCable, at: bb } : null,
+                back: end ? { label: end.label || '', out: end.shortSocket, cable: backupCable } : null,
             });
         }
         const said = new Set();
@@ -8936,9 +9159,9 @@ class _Binder {
                 }
                 const headed = !!(snakeId(g.primary) || snakeId(g.backup));
                 for (const p of g.ports) {
-                    const left = [p.also ? `${p.label} · ${p.also}` : p.label, p.out, runOf(p.cable, headed, p.at)];
+                    const left = [p.also ? `${p.label} · ${p.also}` : p.label, p.out, runOf(p.cable, headed)];
                     if (!split) { rows.push({ cells: [...left, p.panels] }); continue; }
-                    const right = p.back ? [p.back.label, p.back.out, runOf(p.back.cable, headed, p.back.at)] : ['', '', ''];
+                    const right = p.back ? [p.back.label, p.back.out, runOf(p.back.cable, headed)] : ['', '', ''];
                     rows.push({ cells: [...left, ...right, p.panels] });
                 }
             }
@@ -8987,7 +9210,8 @@ class _Binder {
         // THE PROCESSOR LINE over the Ports table (owner, 2026-12-03): the
         // units the screen's ports land on and their IPs, "Processor: USC A
         // · 10.0.0.20" (_bSubjectProcText) - the Data sheet's FACTS box
-        // said it until 1.7; Full and Simple alike. None where no port is
+        // said it until 1.7; a Simple drawing says it at its foot,
+        // _bSimpleProcLine. None where no port is
         // placed.
         // It stands at the right of the PORTS title's own line where the
         // table is wide enough for both, costing the drawing no height
@@ -9020,8 +9244,7 @@ class _Binder {
         // the sheet's columns widen to the table
         const portsW = Math.ceil(ports.naturalW);
         blocks.push(portsW > COL_W ? { minW: portsW, lines: ports } : { lines: ports });
-        blocks.push({ lines: this._bCableTable(book, subject, 'data'),
-                      rebuild: (w) => ({ lines: this._bCableTable(book, subject, 'data', null, w) }) });
+        blocks.push({ lines: this._bCableTable(book, subject, 'data') });
         // (no FACTS here: the screen's pixels and ports are its row on the
         // set's one FACTS sheet, _bFactsPage)
         return blocks;
@@ -9254,7 +9477,13 @@ class _Binder {
     _bContentsMove(book, probe, contents) {
         if (!contents.length) return false;
         const band = this._bOverviewBand(book, probe.positions, probe.totals, contents, probe.across, probe.wide);
-        return !(band.area.h > 0);
+        if (!(band.area.h > 0)) return true;
+        // a Simple set's drawings come before its page count: its long list
+        // goes to a sheet of its own where it squeezes the show map (a
+        // short one stays, whatever little it costs)
+        if (!book.opts || book.opts.mode !== 'simple') return false;
+        const alone = this._bOverviewBand(book, probe.positions, probe.totals, null, probe.across, probe.wide);
+        return alone.zoom >= band.zoom * SIMPLE_CONTENTS_OWN;
     }
 
     // THE CONTENTS SHEETS (2026-11-17): a set too long for the overview's
@@ -9539,7 +9768,8 @@ class _Binder {
             // beside "S1 · X 25.2 · ..."). "P1 · 48.0".
             if (!this.distroLegNames(d).length) {
                 const amps = units.filter(u => String(u.box.distroId) === String(d.id))
-                    .reduce((t, u) => t + (u.box.circuits || []).reduce((a, c) => a + (Number(c.amps) || 0), 0), 0);
+                    .reduce((t, u) => t + (u.box.circuits || []).reduce((a, c) => a + (typeof this.circuitReadAmps === 'function'
+                        ? this.circuitReadAmps(c.amps, c.ampsAvg, c.readsAvg) : (Number(c.amps) || 0)), 0), 0);
                 return amps > 0.05 ? `${this.distroLabel(d)} · ${this._bNum(amps, 1)}` : this.distroLabel(d);
             }
             const legs = s.kind === 'layer' ? this._bScreenLegsOn(s.layers[0], d.id)
@@ -9855,389 +10085,333 @@ class _Binder {
     // SIMPLE MODE (owner, 2026-11-18: a sheet per job to hand a stagehand).
     // The export's Full | Simple choice (project.binder.sheets.mode). Simple
     // keeps every sheet the set prints but the screens' own: each screen's
-    // (or group's) Power, Power Wiring, Data and Data Wiring sheets become
-    // ONE POWER WIRING sheet and ONE DATA WIRING sheet, and its Header/Footer
-    // sheet its simple one:
-    //   - the drawing - the wiring sheet's on power and data, the bars'
-    //     map on the Header/Footer one - with the row and column rulers the
-    //     map sheets carry, on all the room its tables leave ("always
-    //     prefer a bigger drawing");
-    //   - under it, power: CIRCUITS per multi, a ROWS column (the rows each
-    //     circuit feeds) in place of CABLE, and CABLES THIS SCREEN; data:
-    //     PORTS, PRIMARY | BACKUP, and CABLES THIS SCREEN; header/footer:
-    //     every bar where it hangs, the bars by size and the totals.
-    // No FACTS on any of them. Tables the drawing cannot spare the room for
-    // (it keeps MAP_MIN_FRAC of the area) run on to the next sheet,
-    // "(cont.)". The sheets are named as the wiring sheets are, "SCREEN A ·
-    // POWER WIRING · REAR VIEW" - the word is DATA, never SIGNAL.
-    // The Wiring checkbox is the set's in Simple as in Full (owner, 2026-12-02:
-    // "wiring is an option so it needs to be tickable"): `o.wiring` false,
-    // and each sheet draws the side's map in place of the wiring drawing,
-    // over the same tables (_bSimpleMapPage).
-    _bSimplePage(book, target, pos, side, o = {}) {
+    // (or group's) Power, Power Wiring, Data and Data Wiring sheets become,
+    // a side at a time, the drawings the Sheets row's two checkboxes ask for
+    // (owner, 2026-12-15: "having it be two options as opposed to just one
+    // is better", _bSimpleDraws):
+    //   - Maps: the side's map, no wires, "SCREEN A · POWER · REAR VIEW";
+    //   - Wiring: its wiring drawing, "SCREEN A · POWER WIRING · REAR VIEW"
+    //     (the word is DATA, never SIGNAL) - after the map where both print;
+    // and the bars' map, where it has header or footer bars. Rulers on every
+    // drawing, no FACTS on any.
+    //
+    // NO TABLES (owner, 2026-12-16: a simple set "should only show power and
+    // data maps as well as relevant fiber for it if need be", "since they
+    // are for the stage hands and techs alot of times"). No CIRCUITS, PORTS
+    // or CABLES, no bar list and no "(cont.)" sheet: every drawing has its
+    // sheet to itself but for a few lines of its own:
+    //   - power: the notes that warn (_bSimpleNotes) - a wall that cannot
+    //     fit a circuit, circuits over their limit, a circuit a breakout box
+    //     is on too - since nothing else on the sheet says them;
+    //   - a data map: the fiber that feeds the screen, a line a breakout
+    //     box (_bSimpleFiber; the wiring drawing's boxes carry their own);
+    //   - the bars' map: the bars by size (_bSimpleTotals), and its notes.
+    //
+    // THE DRAWING FIRST (owner, 2026-12-15, of a 12 x 14 wall printed 1.8 in
+    // wide: "this is all screwed up sizing wise"; "still too small"): those
+    // lines stand under the wall or beside it, whichever draws it larger,
+    // and the page itself turns to portrait where that draws a tall wall
+    // SIMPLE_TURN wider (_bSimpleChoose).
+    //
+    // A side's drawings, in order: [{ key, side, kind ('map' | 'wiring' |
+    // 'rigging'), lay }]: `lay(k)` lays its sheet out with its lines at type
+    // scale `k` and returns { at, print }, or null.
+    _bSimpleDrawings(book, target, pos, side, o = {}) {
         const s = this._bSubject(target);
-        const layer = s.layers[0];
-        const scr = book.list.byScreen[layer.id] || {};
-        const power = side === 'power';
-        const view = this._bViewName(book);
-        const blocks = (power ? this._bPowerBlocks(book, s, scr, { rows: true }) : this._bDataBlocks(book, s, scr))
-            .filter(b => b && (b.lines || []).length);
-        if (o.wiring === false) {
-            this._bSimpleMapPage(book, s, pos, side, blocks);
-            return;
+        const draws = this._bSimpleDraws(o);
+        // a power side with nothing to wire (a wall that cannot fit a
+        // circuit) prints its map, with the note saying why, whatever is
+        // checked
+        const wall = s.kind === 'layer' ? [s.layers[0]] : (s.carriers || s.layers);
+        const none = side === 'power' && !!wall.length
+            && !wall.some(l => this._bHasPower(l, (book.list.byScreen || {})[l.id] || {}));
+        const kinds = side === 'rigging' ? ['rigging'] : none ? ['map']
+            : ['map', 'wiring'].filter(k => (k === 'map' ? draws.maps : draws.wiring));
+        return kinds.map(kind => {
+            const key = `${side}|${kind}|${s.kind}|${s.id}`;
+            return { key, side, kind, lay: (k) => (kind === 'rigging' ? this._bSimpleRigging(book, key, s, pos, k)
+                : kind === 'map' ? this._bSimpleMap(book, key, s, pos, side, k)
+                    : this._bSimpleWiring(book, key, s, pos, side)) };
+        });
+    }
+
+    // Every drawing's sheet, in order. What one printed is kept from the
+    // first pass over the set (book.memo): a later pass that does not paint
+    // it - the plan settling its CONTENTS, a look at another sheet
+    // (renderBinderPage) - only has it take its number again.
+    _bSimplePrint(book, drawings) {
+        const sizes = book.memo.get('sizes') || this._bStripSizes(drawings);
+        book.memo.set('sizes', sizes);
+        for (const { key, side, lay } of drawings) {
+            const from = book.pages.length;
+            const known = book.memo.get(`sheet|${key}`);
+            if (known && (book.dry || (book.only != null && book.only !== from))) {
+                for (const p of known) {
+                    this._bPage(book, p, () => {});
+                    book.views++;
+                }
+                continue;
+            }
+            const sheet = lay(sizes[side]);
+            if (sheet) {
+                const frame = book.geo;
+                book.geo = sheet.at.geo;
+                try { sheet.print(); } finally { book.geo = frame; }
+            }
+            if (book.dry) {
+                book.memo.set(`sheet|${key}`, book.pages.slice(from).map(({ index, number, painting, ...p }) => p));
+            }
         }
+    }
+
+    // ONE TYPE SIZE for the fiber of a set's data maps, and one for its bars'
+    // totals (read at arm's length, 2026-12-16): the largest of STRIP.sizes
+    // at which no wall of the kind stands more than two of its lines lower
+    // than at the smallest, and no box's fiber breaks that is whole there.
+    // { data, rigging }, as scales of the cell size; a power drawing's notes
+    // stay at it.
+    _bStripSizes(drawings) {
+        const out = { data: 1, rigging: 1 };
+        for (const side of Object.keys(out)) {
+            const scale = (i) => STRIP.sizes[i] / SZ.cell;
+            let i = 0;
+            for (const d of drawings) {
+                if (d.side !== side || d.kind === 'wiring') continue;
+                const least = d.lay(1);
+                if (!least || !least.at.strip) continue;
+                const fits = (k) => {
+                    const s = d.lay(k);
+                    return !!s && s.at.plan.wall.h >= least.at.plan.wall.h - k * (2 * LIST_H + STRIP.row)
+                        && (least.at.strip.broken || !s.at.strip.broken);
+                };
+                while (i < STRIP.sizes.length - 1 && !fits(scale(i))) i++;
+                out[side] = scale(i);
+            }
+        }
+        return out;
+    }
+
+    // WHERE A SIMPLE DRAWING STANDS. `lay(w, h)` lays it out in the drawing
+    // area's first w by h (the view bubble's room out of it) and returns
+    // { wall, ... }, or null; `blocks` the lines that go with it
+    // (_bStripLay). Weighed, on the sheet as it lies and turned to portrait
+    // (_bTurnedGeo): the lines under the drawing, or beside it, whichever
+    // draws the wall wider - the whole sheet where it has none - and lines
+    // broken to stand beside it only where that draws it SIMPLE_TURN as wide
+    // as whole ones would. The page turns where that draws the wall
+    // SIMPLE_TURN as wide, so an ordinary wall's sheet never does. Returns { geo (banded), plan, drawH, w (the
+    // drawing's width), strip (its lines, laid out, or null), beside, turned,
+    // tried (each candidate's wall) }. `k`: the lines' type scale. `name` is
+    // the drawing's: what was picked for it once is laid straight in the
+    // passes after (book.memo).
+    _bSimpleChoose(book, name, blocks, lay, k = 1) {
+        // (a data sheet's bubble has its port cables or its processors
+        // under the name)
+        const bubble = name.startsWith('data') ? BUBBLE_H : BUBBLE_BARE;
+        const key = `${name}|${k}`;
+        const frame = book.geo, side = this._bBandSide(book);
+        const pages = { flat: this._bViewBandGeo(frame, side), up: this._bViewBandGeo(this._bTurnedGeo(book), side) };
+        const widths = blocks.length ? this._bStripWidths(book, blocks).map(w => Math.ceil(w * k)) : [];
+        // `way`: 'alone', 'under', or a width of the lines beside the drawing
+        const lie = (page, way) => {
+            const geo = pages[page], { da } = geo;
+            const beside = typeof way === 'number';
+            const strip = way === 'alone' ? null : this._bStripLay(book, blocks, beside ? way : da.w, k);
+            const drawH = da.h - bubble - (strip && !beside ? strip.h + STRIP.gap : 0);
+            const w = beside ? Math.floor(da.w - strip.w - 2 * COL_GAP) : da.w;
+            if (beside && (strip.h > drawH - STAGE.h || w < 0.35 * da.w)) return null;
+            book.geo = geo;
+            try {
+                const plan = lay(w, drawH);
+                return plan && plan.wall && plan.wall.w > 0
+                    ? { geo, plan, drawH, w, strip, beside, page, way, bubble, turned: page === 'up' } : null;
+            } finally { book.geo = frame; }
+        };
+        const known = book.memo.get(key);
+        if (known) {
+            const at = lie(known.page, known.way);
+            if (at) return { ...at, tried: known.tried };
+        }
+        const tried = [];
+        const wallW = (at) => at.plan.wall.w;
+        const best = (page) => {
+            let pick = null;
+            for (const way of blocks.length ? ['under', ...widths] : ['alone']) {
+                const at = lie(page, way);
+                if (!at) continue;
+                tried.push({ how: `${at.turned ? 'portrait, ' : ''}${at.beside ? 'beside' : way}`,
+                             w: wallW(at), h: at.plan.wall.h, ...(at.plan.how ? { lay: at.plan.how } : {}) });
+                // (a hair wider is no reason to break the lines up narrower)
+                const worth = (q) => wallW(q) / (q.strip && q.strip.broken ? SIMPLE_TURN : 1);
+                if (!pick || worth(at) > worth(pick) * 1.01) pick = at;
+            }
+            return pick;
+        };
+        const flat = best('flat'), up = best('up');
+        const pick = up && (!flat || wallW(up) >= wallW(flat) * SIMPLE_TURN) ? up : flat;
+        if (!pick) return null;
+        book.memo.set(key, { page: pick.page, way: pick.way, tried });
+        return { ...pick, tried };
+    }
+
+    // The sheet turned to portrait: the frame, the title block column and
+    // the drawing area of the same paper stood on its short side. The page
+    // itself is portrait (_bClosePage), its drawing and its text upright.
+    _bTurnedGeo(book) {
+        const { w, h } = book.sheet;
+        return { ...this._bGeo({ w: h, h: w }, book.geo.titleBlock), turned: true };
+    }
+
+    // THE PROCESSOR ON THE DRAWING (a data side's): "Processor: USC A ·
+    // 10.0.0.20" at the foot of the drawing (_bSubjectProcText), as the Full
+    // set's PORTS table heads it - a crew member can hold the drawing alone.
+    // null on power, and where no port is placed.
+    _bSimpleProcLine(s, side) {
+        const proc = side === 'data' ? this._bSubjectProcText(s) : '';
+        return proc ? `Processor: ${proc}` : null;
+    }
+
+    // What every simple drawing's sheet says of itself to _bPage.
+    _bSimpleSpec(s, pos, at, kind, title, sheetTitle, view, more = {}) {
+        return { kind, title, sheetTitle, viewName: sheetTitle, view,
+                 layerId: s.id, subject: s.name, position: pos ? pos.name : null,
+                 ...(s.groupId != null ? { groupId: s.groupId, layerIds: s.layers.map(l => l.id) } : {}),
+                 layout: 'simple', scale: 1, tried: at.tried, ...more };
+    }
+
+    // The foot of a simple drawing that ends at `o.top`: the stage line
+    // right under it, the view bubble under that (`note`, `right`:
+    // _bViewBubble's), both as wide as the drawing, then its lines - or the
+    // lines beside it, at the drawing area's right. Logged as the sheet's
+    // `simple`, with `drew` ('map' | 'wiring', none for the bars), its rulers
+    // and its wall.
+    _bSimpleFoot(book, at, o) {
+        const { da } = book.geo;
+        this._bStageLine(book, this._bBandSide(book), o.wall, { x: da.x, w: at.w }, o.top);
+        this._bViewBubble(book, o.view, o.name, da.x + 20, o.top + STAGE.h + 4, o.note || null, at.w - 20, o.right || null);
+        const strips = !at.strip ? []
+            : at.beside ? this._bStripDraw(book, at.strip, da.x + da.w - at.strip.w, da.y)
+                : this._bStripDraw(book, at.strip, da.x, o.top + STAGE.h + at.bubble + STRIP.gap);
+        if (!book.log) return;
+        book.log.simple = { ...(o.drew ? { drew: o.drew } : {}), drawH: at.drawH, rulers: o.rulers, strips,
+                            beside: at.beside, turned: at.turned, tried: at.tried,
+                            ...(o.drew === 'wiring' ? {} : { drawing: o.drawing || null, astride: o.astride || [] }),
+                            wall: o.wall ? { x: o.wall.x, y: o.wall.y, w: o.wall.w, h: o.wall.h } : null };
+    }
+
+    // A side's WIRING drawing: the wiring sheet's, laid out to the largest
+    // wall it can have (app-binder-wiring.js _bwBest), with the row and
+    // column rulers the map sheets carry.
+    _bSimpleWiring(book, key, s, pos, side) {
+        const power = side === 'power';
+        const scr = book.list.byScreen[s.layers[0].id] || {};
         const title = `${s.name} - ${power ? 'Power' : 'Data'} Wiring`;
-        const sheetTitle = `${s.name} · ${power ? 'POWER' : 'DATA'} WIRING · ${view.toUpperCase()}`;
-        // the VIEW BAND over the sheet, not over its "(cont.)" sheets: the
-        // frame banded while it is laid out and painted (_bViewBandGeo)
-        const bandSide = this._bBandSide(book);
-        const frame = book.geo;
-        book.geo = this._bViewBandGeo(frame, bandSide);
-        const da = book.geo.da;
-        // THE DRAWING FIRST (a 30 x 7 wall over eight breakout boxes, two
-        // rows a side: its lower boxes and their runs were drawn over the
-        // PORTS tables). The wiring layout is asked for the height it really
-        // takes - its rows of boxes, the corridors between them, the lanes,
-        // and a wall a person can read - and the tables have only what is
-        // left under it; what they cannot fit there runs on to a "(cont.)"
-        // sheet, as on a Full sheet. Never one over the other.
-        const wside = power ? 'power' : 'signal';
-        let band = this._bSimpleBand(book, blocks);
-        let A = null, plan = null, lastLow = Infinity;
-        // The drawing's room, the stage line at its foot (_bLessStageLine),
+        const sheetTitle = `${s.name} · ${power ? 'POWER' : 'DATA'} WIRING · ${this._bViewName(book).toUpperCase()}`;
+        // The drawing's room: the stage line at its foot (_bLessStageLine),
         // and the rulers' band kept clear beside the wall, not at the
         // drawing's head and left: the layout stands its lanes, rails and
         // boxes past the band, so no run travels along a ruler
-        // (_bSimpleRulerBand, app-binder-wiring.js _bwLayHalf).
-        const rulerBand = this._bSimpleRulerBand(book, s);
-        const roomOf = (b) => ({ ...this._bLessStageLine({ x: da.x, y: da.y, w: da.w, h: b.drawH }), band: rulerBand });
-        for (let i = 0; i < 6; i++) {
-            A = roomOf(band);
-            plan = this._bwPlanHalf(book, s, scr, wside, A, false);
-            // what lies past the drawing's foot is always given back; a wall
-            // under its readable height only while more room still grows it
-            // (the layout grows a wall only as far as its runs read as well)
-            const { over, low } = this._bSimpleShort(book, plan, A);
-            const short = over + (low < lastLow - 0.5 ? low : 0);
-            lastLow = low;
-            if (!(short > 0.5) || !band.cols.length) break;
-            band = this._bSimpleBand(book, blocks, Math.floor(band.h - short));
+        // (_bRulerBand, app-binder-wiring.js _bwLayHalf).
+        const rulers = this._bRulerBand(book, s);
+        const notes = power ? this._bSimpleNotes(book, s) : [];
+        const choose = (clearing) => {
+            const name = clearing ? `${key}|clear` : key;
+            return this._bSimpleChoose(book, name, notes, (w, h) => {
+                const { x, y } = book.geo.da;
+                const A = { ...this._bLessStageLine({ x, y, w, h }), band: rulers };
+                const P = this._bwBest(book, s, scr, power ? 'power' : 'signal', A, name, clearing);
+                return P && P.geo ? { P, wall: P.geo.wall, how: P.how } : null;
+            });
+        };
+        // NO RUN THROUGH A BOX (2026-12-18, app-binder-wiring.js
+        // _bwPlanHalf): the page and the way chosen as they always were, and
+        // only where that drawing - as it will be drawn - has a run through
+        // a box, chosen again from the ways laid out clear of every box.
+        let at = choose(false);
+        if (at && this._bwThrough(this._bwAsDrawn(at.plan.P)).length
+            && this._bwThrough(this._bwAsDrawn(at.plan.P.finish())).length) {
+            const clear = choose(true);
+            if (clear) at = clear;
         }
-        // (the layout of the drawing's final room, where the last step moved it)
-        if (Math.abs(A.h - (band.drawH - STAGE.h)) > 0.5) {
-            A = roomOf(band);
-            plan = this._bwPlanHalf(book, s, scr, wside, A, false);
-        }
-        // and where the tables have no more room to give it, the drawing
-        // is laid out smaller rather than run past its foot (_bwPlanHalf)
-        if (this._bwOver(plan, A).by > 0.5) plan = this._bwPlanHalf(book, s, scr, wside, A);
-        // ...or the tables beside it, where the drawing laid out the
-        // sheet's whole height leaves them a strip of their own and its
-        // wall comes out bigger for it (_bSimpleSide)
-        const beside = this._bSimpleSide(book, s, scr, wside, blocks, roomOf, plan);
-        if (beside) ({ band, A, plan } = beside);
-        const drawH = band.drawH;
-        const viewNo = ++book.views;
-        this._bPage(book, {
-            kind: 'wiring', title, sheetTitle, viewName: sheetTitle, view: viewNo,
-            layerId: s.id, subject: s.name, position: pos ? pos.name : null,
-            ...(s.groupId != null ? { groupId: s.groupId, layerIds: s.layers.map(l => l.id) } : {}),
-            layout: 'simple', cols: band.cols.length, scale: plan.K, sides: { power, data: !power },
-            ...(band.beside ? { tables: 'beside' } : {}),
-        }, () => {
-            if (book.log) book.log.wiring = { halves: [] };
-            const geo = this._bwDrawHalf(book, s, plan);
-            // the rulers on the wall's edges, in the band kept for them,
-            // a number a run crosses on its way out of the wall knocked
-            // out of the line (_bRulersDraw's `knockout`)
-            const rulers = geo ? this._bSimpleRulers(book, s, {
-                ...geo, mapInkTop: geo.sheetInk ? geo.sheetInk.top : geo.wall.y,
-                mapInkLeft: geo.sheetInk ? geo.sheetInk.left : geo.wall.x,
-                knockout: geo.runBoxes || null }, { x: da.x, y: da.y, w: da.w, h: drawH }) : false;
-            this._bStageLine(book, bandSide, geo && geo.wall, { x: da.x, w: da.w }, da.y + drawH - STAGE.h);
-            this._bViewBubble(book, viewNo, sheetTitle, da.x + 20, da.y + drawH + 4, null, da.w - 20);
-            this._bSimpleTables(book, band);
-            // the screen's name plate last, over the runs, the tags, the
-            // rulers and the wall's outline (_bwDrawHalf)
-            if (geo && geo.layPlates) geo.layPlates();
-            if (book.log) {
-                book.log.simple = { drew: 'wiring', drawH, rulers, tablesY: band.y, colW: band.colW, cols: band.cols.length,
-                                    beside: !!band.beside,
-                                    tables: this._bSimpleTableRects(book, band),
-                                    wall: geo ? { x: geo.wall.x, y: geo.wall.y, w: geo.wall.w, h: geo.wall.h } : null };
-            }
-        });
-        book.geo = frame;
-        this._bSimpleRest(book, band, title, sheetTitle, s, pos);
+        if (!at) return null;
+        const print = () => {
+            const { da } = book.geo;
+            const view = ++book.views;
+            this._bPage(book, this._bSimpleSpec(s, pos, at, 'wiring', title, sheetTitle, view,
+                                                { scale: at.plan.P.K, sides: { power, data: !power } }), () => {
+                if (book.log) book.log.wiring = { halves: [] };
+                const geo = this._bwDrawHalf(book, s, at.plan.P.finish());
+                // the rulers on the wall's edges, in the band kept for them,
+                // a number a run crosses on its way out of the wall knocked
+                // out of the line (_bRulersDraw's `knockout`)
+                const ruled = geo ? this._bSimpleRulers(book, s, {
+                    ...geo, mapInkTop: geo.sheetInk ? geo.sheetInk.top : geo.wall.y,
+                    mapInkLeft: geo.sheetInk ? geo.sheetInk.left : geo.wall.x,
+                    knockout: geo.runBoxes || null }, { x: da.x, y: da.y, w: at.w, h: at.drawH }) : false;
+                this._bSimpleFoot(book, at, { view, name: sheetTitle, wall: geo && geo.wall, top: da.y + at.drawH - STAGE.h,
+                                              right: this._bSimpleProcLine(s, side), drew: 'wiring', rulers: ruled });
+                // the screen's name plate last, over the runs, the tags, the
+                // rulers and the wall's outline (_bwDrawHalf)
+                if (geo && geo.layPlates) geo.layPlates();
+            });
+        };
+        return { at, print };
     }
 
-    // A simple sheet with the Wiring checkbox off (owner, 2026-12-02: the
-    // simple sheets "show the data like it already does without wiring"):
-    // the side's MAP where the wiring drawing stands, painted as the Full
-    // map sheet paints it (_bScreenMap: the cabinets, the circuit or port
-    // colors and numbers, the rulers, the brackets on power; no wires),
-    // on the room its tables leave. The tables are the wiring sheet's
-    // (`blocks`), in the same band, their "(cont.)" sheets after it as
-    // there; one sheet a side, as with the wiring drawing. Named as the
-    // Full map sheet is, "SCREEN A · POWER · FRONT VIEW", since it draws
-    // no wiring.
-    _bSimpleMapPage(book, s, pos, side, blocks) {
+    // A side's MAP, painted as the Full map sheet paints it (_bScreenMap:
+    // the cabinets, the circuit or port colors and numbers, the rulers, the
+    // brackets on power; no wires). Named as the Full map sheet is.
+    _bSimpleMap(book, key, s, pos, side, k) {
         const power = side === 'power';
         const view = this._bViewName(book);
         const title = `${s.name} - ${power ? 'Power' : 'Data'} - ${view}`;
         const sheetTitle = `${s.name} · ${power ? 'POWER' : 'DATA'} · ${view.toUpperCase()}`;
-        const mode = power ? 'power' : 'data-flow';
-        // the VIEW BAND over the sheet, not over its "(cont.)" sheets: the
-        // frame banded while it is laid out and painted (_bViewBandGeo)
-        const bandSide = this._bBandSide(book);
-        const frame = book.geo;
-        book.geo = this._bViewBandGeo(frame, bandSide);
-        const da = book.geo.da;
-        // The map's room: the drawing area over the tables less the stage
-        // line, the map's own gutters holding its rulers and brackets as
-        // on the Full sheet. `keyH`: the height a bracket key under the
-        // wall needs (_bBracketGutter's keyShort, as _bMapSheets gives it).
-        const roomOf = (b, keyH = 0) => ({ ...this._bLessStageLine({ x: da.x, y: da.y, w: da.w, h: b.drawH }),
-                                           ...(keyH ? { keyH } : {}) });
-        const spec = { measure: (a) => this._bMap(book, s, mode, a) };
-        // (the same guard as the wiring drawing's: the map keeps a readable
-        // wall, _bSimpleShort, and a bracket key its room; the tables take
-        // what is left and run on where they must)
-        let band = this._bSimpleBand(book, blocks);
-        let lastLow = Infinity, keyH = 0, keyShort = 0;
-        for (let i = 0; i < 6 && band.cols.length; i++) {
-            const probe = roomOf(band, keyH);
-            const g = this._bMeasureMap(book, spec, probe);
-            if (!g) break;
-            keyShort = power && g.bracketFit ? (g.bracketFit.keyShort || 0) : 0;
-            if (keyShort) keyH = Math.max(keyH + 20, Math.ceil(keyShort));
-            // (the wall's readable width is the room less the map's gutters)
-            const { over, low } = this._bSimpleShort(book, { geo: g, mapArea: g.area },
-                { ...probe, w: Math.max(1, probe.w - MAP_GUTTER.left - MAP_GUTTER.right) });
-            const short = over + (low < lastLow - 0.5 ? low : 0) + keyShort;
-            lastLow = low;
-            if (!(short > 0.5)) break;
-            band = this._bSimpleBand(book, blocks, Math.floor(band.h - short));
-        }
-        let area = roomOf(band, keyH);
-        let stackedG = null;
-        if (power && keyH) {
+        // The map's room: less the stage line, its own gutters holding its
+        // rulers and brackets as on the Full sheet, no wider than those
+        // need (SIMPLE_MAP_GUTTER, `area.gutter`).
+        // `keyH`: the height a bracket key under the wall needs
+        // (_bBracketGutter's keyShort, as _bMapSheets gives it).
+        const gutter = power ? { ...SIMPLE_MAP_GUTTER.power,
+                                 ...(s.layers.some(l => l.showSocaBrackets === true) ? SIMPLE_MAP_GUTTER.bands : {}) }
+            : { ...SIMPLE_MAP_GUTTER.data, left: this._bRulerBand(book, s).left + 8 };
+        const spec = { measure: (a) => this._bMap(book, s, power ? 'power' : 'data-flow', a) };
+        const at = this._bSimpleChoose(book, key, power ? this._bSimpleNotes(book, s) : this._bSimpleFiber(s), (w, h) => {
+            const { x, y } = book.geo.da;
+            const room = { ...this._bLessStageLine({ x, y, w, h }), gutter };
+            let area = room, g = this._bMeasureMap(book, spec, area);
+            const short = () => (power && g && g.bracketFit ? g.bracketFit.keyShort || 0 : 0);
+            for (let i = 0, keyH = 0; i < 3 && short(); i++) {
+                keyH = Math.max(keyH + 20, Math.ceil(short()));
+                area = { ...room, keyH };
+                g = this._bMeasureMap(book, spec, area);
+            }
             // the room reserved and the key still short: the brackets' last
             // resort (_bBracketGutter), as on the Full sheet
-            const g = this._bMeasureMap(book, spec, area);
-            if (g && g.bracketFit && g.bracketFit.keyShort) area = { ...roomOf(band), lastResort: true };
-            else stackedG = g;
-        }
-        // ...or the tables beside the map, where that makes its wall a
-        // quarter bigger (_bSimpleMapBeside); a bracket key short of room
-        // there keeps them under it
-        let mapW = da.w;
-        if (band.cols.length && !band.rest.length) {
-            const stacked = stackedG || this._bMeasureMap(book, spec, area);
-            const beside = stacked && this._bSimpleMapBeside(book, blocks, stacked.wall, (w, h) => {
-                const a = { ...this._bLessStageLine({ x: da.x, y: da.y, w, h }), ...(keyH ? { keyH } : {}) };
-                const g = this._bMeasureMap(book, spec, a);
-                return g && !(power && g.bracketFit && g.bracketFit.keyShort) ? { ...g, room: a } : null;
-            });
-            if (beside) {
-                band = beside.band;
-                area = beside.geo.room;
-                mapW = beside.w;
+            if (short()) {
+                area = { ...room, lastResort: true };
+                g = this._bMeasureMap(book, spec, area);
             }
-        }
-        const drawH = band.drawH;
-        const viewNo = ++book.views;
-        this._bPage(book, {
-            kind: side, title, sheetTitle, viewName: sheetTitle, view: viewNo,
-            layerId: s.id, subject: s.name, position: pos ? pos.name : null,
-            ...(s.groupId != null ? { groupId: s.groupId, layerIds: s.layers.map(l => l.id) } : {}),
-            layout: 'simple', cols: band.cols.length, scale: 1, sides: { power, data: !power },
-            ...(band.beside ? { tables: 'beside' } : {}),
-        }, () => {
-            const geo = this._bScreenMap(book, s, side, area);
-            const used = geo ? geo.area : area;
-            // the stage line right under the map, the bubble under it (a
-            // data sheet's with its port cables line, as on the Full sheet),
-            // both as wide as the map where the tables stand beside it
-            const lineTop = Math.min(used.y + used.h, da.y + drawH - STAGE.h);
-            this._bStageLine(book, bandSide, geo && geo.wall, { x: da.x, w: mapW }, lineTop);
-            this._bViewBubble(book, viewNo, sheetTitle, da.x + 20, lineTop + STAGE.h + 4,
-                              power ? null : this._bDataCableNote(s), mapW - 20);
-            this._bSimpleTables(book, band);
-            if (book.log) {
-                book.log.simple = { drew: 'map', drawH, rulers: !!geo, tablesY: band.y, colW: band.colW,
-                                    beside: !!band.beside,
-                                    cols: band.cols.length, tables: this._bSimpleTableRects(book, band),
-                                    drawing: geo ? { x: used.x, y: used.y, w: used.w, h: used.h } : null,
-                                    wall: geo ? { x: geo.wall.x, y: geo.wall.y, w: geo.wall.w, h: geo.wall.h } : null };
-            }
-        });
-        book.geo = frame;
-        this._bSimpleRest(book, band, title, sheetTitle, s, pos, side);
-    }
-
-    // THE TABLES BESIDE THE DRAWING (release QA, 2026-12-03: a tall,
-    // narrow wall's simple power sheet printed its wall a third the width
-    // of the sheet's, its left and right thirds empty, and the Full set's
-    // wiring sheet half as big again; "always prefer a bigger drawing").
-    // Under it, the tables take the height a tall wall needs; beside it
-    // they take paper it leaves empty. So the drawing is also laid out on
-    // the sheet's whole height, at the same scale (its boxes and type no
-    // smaller), and the tables are offered the paper it leaves clear: a
-    // strip down the sheet's right, then each corner - the foot's left
-    // (over the view bubble), the foot's right, the head's right, the
-    // head's left - in whole columns, every table whole with none run on,
-    // COL_GAP clear of every box, run, disc and the wall with its rulers'
-    // band, and over the stage line. The first place that holds them wins,
-    // where the wall comes out at least SIMPLE_BESIDE times the area it
-    // has with the tables under it. `stacked`: the layout with the tables
-    // under it. Null where they stay under it.
-    _bSimpleSide(book, s, scr, wside, blocks, roomOf, stacked) {
-        const da = book.geo.da;
-        if (!blocks.length || !stacked || !stacked.geo) return null;
-        const drawH = da.h - BUBBLE_H;
-        const A = roomOf({ drawH });
-        const plan = this._bwPlanHalf(book, s, scr, wside, A);
-        if (!plan || !plan.geo || !(plan.fit >= 0.999) || plan.K < stacked.K - 0.001) return null;
-        const g = plan.geo.wall;
-        const area = (w) => w.w * w.h;
-        if (!(area(g) >= area(stacked.geo.wall) * SIMPLE_BESIDE)) return null;
-        // the drawing's ink, a gap round each mark
-        const band = A.band || { top: 0, left: 0 };
-        const ink = [{ x: g.x - band.left, y: g.y - band.top, w: g.w + band.left, h: g.h + band.top }];
-        for (const b of plan.blocks || []) ink.push({ x: b.x, y: b.y, w: b.w, h: b.h });
-        for (const d of plan.discs || []) ink.push({ x: d.x - (d.r || 0), y: d.y - (d.r || 0), w: 2 * (d.r || 0), h: 2 * (d.r || 0) });
-        for (const r of plan.runs || []) {
-            const pts = r.points || [];
-            for (let i = 1; i < pts.length; i++) {
-                const [ax, ay] = pts[i - 1], [bx, by] = pts[i];
-                ink.push({ x: Math.min(ax, bx), y: Math.min(ay, by), w: Math.abs(bx - ax), h: Math.abs(by - ay) });
-            }
-        }
-        const clear = (R) => ink.every(k => !(k.x < R.x + R.w + COL_GAP && R.x < k.x + k.w + COL_GAP
-                                              && k.y < R.y + R.h + COL_GAP && R.y < k.y + k.h + COL_GAP));
-        const { colW, packIn, maxK } = this._bSimpleSidePacker(book, blocks);
-        const top = da.y, foot = da.y + drawH - STAGE.h - COL_GAP;
-        const places = [];
-        // the strip down the right: from the drawing's right-most mark
-        let x2 = -Infinity;
-        for (const k of ink) x2 = Math.max(x2, k.x + k.w);
-        const strip = da.x + da.w - (x2 + 2 * COL_GAP);
-        const kStrip = Math.floor((strip + COL_GAP) / (colW + COL_GAP));
-        if (kStrip >= 1) {
-            const p = packIn(kStrip, foot - top);
-            if (p) places.push({ p, x: da.x + da.w - p.w, y: top });
-        }
-        // the corners, fewest columns first (the narrowest block of them)
-        for (let k = 1; k <= maxK; k++) {
-            const p = packIn(k, foot - top);
-            if (!p) continue;
-            for (const [cx, cy] of [['left', 'foot'], ['right', 'foot'], ['right', 'head'], ['left', 'head']]) {
-                places.push({ p, x: cx === 'left' ? da.x : da.x + da.w - p.w,
-                              y: cy === 'head' ? top : foot - p.h });
-            }
-        }
-        const at = places.find(q => q.p.h <= foot - top + 0.5 && clear({ x: q.x, y: q.y, w: q.p.w, h: q.p.h }));
+            return g ? { area, wall: g.wall } : null;
+        }, power ? 1 : k);
         if (!at) return null;
-        let x = at.x;
-        for (const c of at.p.cols) { c.x = x; c.w = colW; x += colW + COL_GAP; }
-        return { A, plan, band: { cols: at.p.cols, rest: [], colW, drawH, y: at.y, beside: true, h: at.p.h } };
-    }
-
-    // A simple sheet's tables packed for a place beside its drawing, every
-    // table whole: { colW, maxK, packIn(k, capH) }, packIn giving the
-    // tables in k columns as short as they go - { cols, w, h } - or null
-    // where k columns capH tall do not hold them.
-    _bSimpleSidePacker(book, blocks) {
-        const da = book.geo.da;
-        // (a table run on into the next column heads it "(CONT.)", as in
-        // the band under the drawing)
-        const heads = blocks.map(b => {
-            const t = b.lines && b.lines.titleLine, c = b.lines && b.lines.contTitleLine;
-            if (!t || !c) return b;
-            const hs = b.contHeads || b.lines.contHeads || b.lines.filter(l => l.head);
-            return { ...b, contHeads: hs.map(l => (l === t ? c : l)) };
-        });
-        const colW = Math.max(COL_W, ...blocks.map(b => this._bBlockMinW(b)));
-        const packIn = (k, capH) => {
-            const total = heads.reduce((a, b) => a + b.lines.reduce((t, l) => t + l.h, 0), 0);
-            let lo = 1, hi = Math.max(1, Math.floor(capH));
-            if (this._bPack(heads, hi, k, SIMPLE_WHOLE).rest.length) return null;
-            lo = Math.min(hi, Math.max(lo, Math.floor(total / k)));
-            while (lo < hi) {
-                const mid = Math.floor((lo + hi) / 2);
-                if (this._bPack(heads, mid, k, SIMPLE_WHOLE).rest.length) lo = mid + 1; else hi = mid;
-            }
-            const pack = this._bPack(heads, lo, k, SIMPLE_WHOLE);
-            const cols = pack.cols.filter(c => c.items.length);
-            return { cols, w: cols.length * colW + (cols.length - 1) * COL_GAP,
-                     h: cols.reduce((m, c) => Math.max(m, c.h), 0) };
+        const print = () => {
+            const { da } = book.geo;
+            const no = ++book.views;
+            this._bPage(book, this._bSimpleSpec(s, pos, at, side, title, sheetTitle, no,
+                                                { sides: { power, data: !power } }), () => {
+                const geo = this._bScreenMap(book, s, side, at.plan.area);
+                const used = geo ? geo.area : at.plan.area;
+                // (a data sheet's bubble with its port cables line, as on
+                // the Full sheet)
+                this._bSimpleFoot(book, at, {
+                    view: no, name: sheetTitle, wall: geo && geo.wall,
+                    top: Math.min(used.y + used.h, da.y + at.drawH - STAGE.h),
+                    note: power ? null : this._bDataCableNote(s), right: this._bSimpleProcLine(s, side),
+                    drew: 'map', rulers: !!geo, astride: geo && geo.astride,
+                    drawing: geo ? { x: used.x, y: used.y, w: used.w, h: used.h } : null });
+            });
         };
-        return { colW, packIn, maxK: Math.max(1, Math.floor((da.w + COL_GAP) / (colW + COL_GAP))) };
-    }
-
-    // THE TABLES BESIDE A SIMPLE MAP (release QA, 2026-12-03: the owner's
-    // "tables beside the drawing when that makes the wall at least 25%
-    // bigger" is every Simple sheet's - the map sheets the Wiring checkbox off
-    // prints and the Header/Footer sheet kept a tall, narrow wall small
-    // over tables under it). The tables in the fewest columns that hold
-    // them whole down the sheet's height, in a strip down its right; the
-    // map laid out on the sheet's whole height in the width they leave
-    // (`measureAt(w)`, the map's geometry in the drawing area's left w).
-    // Taken where its wall comes out at least SIMPLE_BESIDE times the area
-    // it has over the tables (`stackedWall`). { band, w, geo }: the band
-    // as _bSimpleBand gives it, beside: true; w the map's width. Null
-    // where the tables stay under it.
-    _bSimpleMapBeside(book, blocks, stackedWall, measureAt) {
-        const da = book.geo.da;
-        if (!blocks.length || !stackedWall || !(stackedWall.w > 0)) return null;
-        const drawH = da.h - BUBBLE_H;
-        const capH = drawH - STAGE.h - COL_GAP;
-        const { colW, packIn, maxK } = this._bSimpleSidePacker(book, blocks);
-        let p = null;
-        for (let k = 1; k < maxK && !p; k++) p = packIn(k, capH);
-        if (!p) return null;
-        const w = Math.floor(da.w - p.w - 2 * COL_GAP);
-        if (!(w > COL_W)) return null;
-        const geo = measureAt(w, drawH);
-        if (!geo || !geo.wall) return null;
-        const area = (r) => r.w * r.h;
-        if (!(area(geo.wall) >= area(stackedWall) * SIMPLE_BESIDE)) return null;
-        let x = da.x + da.w - p.w;
-        for (const c of p.cols) { c.x = x; c.w = colW; x += colW + COL_GAP; }
-        return { w, geo, band: { cols: p.cols, rest: [], colW, drawH, y: da.y, beside: true, h: p.h } };
-    }
-
-    // How much more height a simple sheet's wiring drawing needs than `A`
-    // gives it: what its layout lays out past A's foot (boxes, runs, discs,
-    // the wall - the plan's own places, _bwPlanHalf), and what its wall is
-    // short of a readable height: SIMPLE_WALL_MIN of the drawing area, or
-    // as tall as its width lets it be where that is less (a wide, short
-    // wall stopped by the sheet's width grows no taller with more room).
-    // { over, low }: the two in page units.
-    _bSimpleShort(book, plan, A) {
-        if (!plan) return { over: 0, low: 0 };
-        let bottom = -Infinity;
-        for (const b of plan.blocks || []) bottom = Math.max(bottom, b.y + b.h);
-        for (const r of plan.runs || []) for (const pt of r.points || []) bottom = Math.max(bottom, pt[1]);
-        for (const d of plan.discs || []) bottom = Math.max(bottom, d.y + (d.r || 0));
-        if (plan.mapArea) bottom = Math.max(bottom, plan.mapArea.y + plan.mapArea.h);
-        const over = Number.isFinite(bottom) ? Math.max(0, bottom - (A.y + A.h)) : 0;
-        const wall = plan.geo && plan.geo.wall;
-        let low = 0;
-        if (wall && wall.w > 0 && wall.h > 0) {
-            const want = Math.min(SIMPLE_WALL_MIN * book.geo.da.h, A.w * SIMPLE_WALL_W * wall.h / wall.w);
-            low = Math.max(0, want - wall.h);
-        }
-        return { over, low };
-    }
-
-    // The tables' columns on the sheet, for the log: [{ x, y, w, h }].
-    _bSimpleTableRects(book, band) {
-        const da = book.geo.da;
-        return band.cols.map((col, i) => ({
-            x: col.x != null ? col.x : da.x + i * (band.colW + COL_GAP), y: band.y,
-            w: col.w != null ? col.w : band.colW, h: col.h }));
+        return { at, print };
     }
 
     // A simple Header/Footer sheet's room beside the wall: none, but where
@@ -10250,221 +10424,441 @@ class _Binder {
         return { left: back ? beside.right : beside.left, right: back ? beside.left : beside.right };
     }
 
-    // The simple Header/Footer sheet: the bars' map with the rulers, then
-    // the full sheet's notes (bars that no longer fit, bars across screens:
-    // _bRiggingBlocks), every bar where it hangs (_bSimpleBarList) and the
-    // header and footer totals by size (_bSimpleBarTotals). Its name is the
+    // The simple Header/Footer sheet: the bars' map with the rulers, the
+    // full sheet's notes (bars that no longer fit, bars across screens:
+    // _bRiggingNotes) and the bars by size (_bSimpleTotals). Its name is the
     // full set's.
-    _bSimpleRiggingPage(book, target, pos) {
-        const s = this._bSubject(target);
+    _bSimpleRigging(book, key, s, pos, k) {
         const view = this._bViewName(book);
         const title = `${s.name} - Header/Footer - ${view}`;
         const sheetTitle = `${s.name} · HEADER/FOOTER · ${view.toUpperCase()}`;
         const layer = s.kind === 'layer' ? s.layers[0] : s;
-        const blocks = [...this._bRiggingBlocks(book, s, { notesOnly: true }), ...this._bSimpleBarList(book, s),
-                        ...this._bSimpleBarTotals(book, s)].filter(b => b && (b.lines || []).length);
-        // the VIEW BAND over the sheet, not over its "(cont.)" sheets: the
-        // frame banded while it is laid out and painted (_bViewBandGeo)
-        const bandSide = this._bBandSide(book);
-        const frame = book.geo;
-        book.geo = this._bViewBandGeo(frame, bandSide);
-        const da = book.geo.da;
-        let band = this._bSimpleBand(book, blocks);
-        // (the same guard as the wiring sheets': the bars' map keeps a
-        // readable wall, _bSimpleShort, and the tables take what is left)
-        let lastLow = Infinity;
-        for (let i = 0; i < 4 && band.cols.length; i++) {
-            const probeArea = this._bLessStageLine({ x: da.x + SIMPLE_RULER.left, y: da.y + SIMPLE_RULER.top,
-                                                     w: da.w - SIMPLE_RULER.left, h: band.drawH - SIMPLE_RULER.top });
-            const fg = this._bRiggingGutter(s);
-            const g = this._bMeasureMap(book, { measure: (a) => this._bMap(book, layer, 'rigging', a,
-                { ...this._bSimpleRiggingSides(book, s), top: fg.top > MAP_GUTTER.bottom ? fg.top : 0,
-                  bottom: fg.bottom > MAP_GUTTER.bottom ? fg.bottom : 0 }) }, probeArea);
-            const { over, low } = g ? this._bSimpleShort(book, { geo: g, mapArea: g.area }, probeArea)
-                : { over: 0, low: 0 };
-            const short = over + (low < lastLow - 0.5 ? low : 0);
-            lastLow = low;
-            if (!(short > 0.5)) break;
-            band = this._bSimpleBand(book, blocks, Math.floor(band.h - short));
-        }
+        const blocks = [...this._bStripNotes(this._bRiggingNotes(s).flatMap(n => n.rows.map(t => `${n.title}: ${t}`))),
+                        ...this._bSimpleTotals(s)];
         // (the bars' room over and under the wall only: the rulers' room is
-        // kept at the drawing's head and left, SIMPLE_RULER, and nothing
-        // stands beside the wall here)
+        // kept at the drawing's head and left, SIMPLE_RULER; beside the wall
+        // too, where a turned picture puts its bars)
         const full = this._bRiggingGutter(s);
-        const gutter = { left: 0, right: 0, top: full.top > MAP_GUTTER.bottom ? full.top : 0,
-                         bottom: full.bottom > MAP_GUTTER.bottom ? full.bottom : 0 };
-        // (the stage line at the drawing's foot, _bLessStageLine)
-        const roomIn = (w, h) => this._bLessStageLine({ x: da.x + SIMPLE_RULER.left, y: da.y + SIMPLE_RULER.top,
-                                                        w: w - SIMPLE_RULER.left, h: h - SIMPLE_RULER.top });
-        const measureIn = (a) => this._bMeasureMap(book, { measure: (m) => this._bMap(book, layer, 'rigging', m,
-            { ...gutter, ...this._bSimpleRiggingSides(book, s) }) }, a);
-        let area = roomIn(da.w, band.drawH);
-        // ...or the tables beside the bars' map, where that makes its wall
-        // a quarter bigger (_bSimpleMapBeside)
-        let mapW = da.w;
-        if (band.cols.length && !band.rest.length) {
-            const stacked = measureIn(area);
-            const beside = stacked && this._bSimpleMapBeside(book, blocks, stacked.wall, (w, h) => {
-                const a = roomIn(w, h);
-                const g = measureIn(a);
-                return g ? { ...g, room: a } : null;
+        const gutter = { top: full.top > MAP_GUTTER.bottom ? full.top : 0,
+                         bottom: full.bottom > MAP_GUTTER.bottom ? full.bottom : 0, ...this._bSimpleRiggingSides(book, s) };
+        const at = this._bSimpleChoose(book, key, blocks, (w, h) => {
+            const { x, y } = book.geo.da;
+            const area = this._bLessStageLine({ x: x + SIMPLE_RULER.left, y: y + SIMPLE_RULER.top,
+                                                w: w - SIMPLE_RULER.left, h: h - SIMPLE_RULER.top });
+            const g = this._bMeasureMap(book, { measure: (m) => this._bMap(book, layer, 'rigging', m, gutter) }, area);
+            return g ? { area, wall: g.wall } : null;
+        }, k);
+        if (!at) return null;
+        const print = () => {
+            const { da } = book.geo;
+            const no = ++book.views;
+            this._bPage(book, this._bSimpleSpec(s, pos, at, 'rigging', title, sheetTitle, no), () => {
+                const geo = this._bMap(book, layer, 'rigging', at.plan.area, gutter);
+                // (the column ruler over the bars drawn above the wall, never
+                // through them: the map's own ink starts at its area's head)
+                let inked = geo && geo.area && geo.area.y < geo.wall.y
+                    ? { ...geo, mapInkTop: Math.min(typeof geo.mapInkTop === 'number' ? geo.mapInkTop : geo.wall.y, geo.area.y) }
+                    : geo;
+                // (the row ruler left of the bars a turned picture puts on the
+                // wall's left, never through them: its strip starts at the
+                // frame's left edge)
+                if (inked && gutter.left > 0 && geo.extent) {
+                    inked = { ...inked, mapInkLeft: Math.min(typeof inked.mapInkLeft === 'number'
+                        ? inked.mapInkLeft : geo.wall.x, geo.extent.x) };
+                }
+                const rulers = inked ? this._bSimpleRulers(book, s, inked, { x: da.x, y: da.y, w: at.w, h: at.drawH }) : false;
+                const used = geo ? geo.area : at.plan.area;
+                this._bSimpleFoot(book, at, {
+                    view: no, name: sheetTitle, wall: geo && geo.wall,
+                    top: Math.min(used.y + used.h, da.y + at.drawH - STAGE.h), rulers,
+                    drawing: geo ? { x: used.x, y: used.y, w: used.w, h: used.h } : null });
             });
-            if (beside) {
-                band = beside.band;
-                area = beside.geo.room;
-                mapW = beside.w;
+        };
+        return { at, print };
+    }
+
+    // ---- the lines that go with a simple drawing ----------------------------
+
+    // A BLOCK of them is { kind, rows }: rows of entries side by side, [main]
+    // or [main, backup] (either may be null). An ENTRY is a list of
+    // paragraphs, each a list of PIECES, { text, weight, swatch }, printed
+    // with " · " between them. (The fiber's entries are rows of cells in
+    // columns instead, _bFiberLay.) Never a table: no title, no headings.
+
+    // The sentences of a power sheet that warn: why a wall has no circuit,
+    // then what the Full set's FACTS sheet notes of it (_bPowerNotes), then a
+    // circuit of its that a breakout box is powered from too
+    // (boxPowerDistroClashes).
+    _bSimpleNotes(book, target) {
+        const s = this._bSubject(target);
+        const notes = [this._bSubjectCannotFit(s), ...this._bPowerNotes(book, s).map(([k, text]) => `${k}: ${text}`)];
+        if (typeof this.boxPowerDistroClashes === 'function') {
+            const mine = new Set([...s.layers, ...(s.carriers || [])].map(l => String(l.id)));
+            for (const d of this.getDistros() || []) {
+                notes.push(...this.boxPowerDistroClashes(d).filter(c => mine.has(String(c.layerId))).map(c => c.text));
             }
         }
-        const drawH = band.drawH;
-        const viewNo = ++book.views;
-        this._bPage(book, {
-            kind: 'rigging', title, sheetTitle, viewName: sheetTitle, view: viewNo,
-            layerId: s.id, subject: s.name, position: pos ? pos.name : null,
-            ...(s.groupId != null ? { groupId: s.groupId, layerIds: s.layers.map(l => l.id) } : {}),
-            layout: 'simple', cols: band.cols.length, scale: 1,
-            ...(band.beside ? { tables: 'beside' } : {}),
-        }, () => {
-            // (beside the wall too, where a turned picture puts its bars)
-            const sided = { ...gutter, ...this._bSimpleRiggingSides(book, s) };
-            const geo = this._bMap(book, layer, 'rigging', area, sided);
-            // (the column ruler over the bars drawn above the wall, never
-            // through them: the map's own ink starts at its area's head)
-            let inked = geo && geo.area && geo.area.y < geo.wall.y
-                ? { ...geo, mapInkTop: Math.min(typeof geo.mapInkTop === 'number' ? geo.mapInkTop : geo.wall.y, geo.area.y) }
-                : geo;
-            // (the row ruler left of the bars a turned picture puts on the
-            // wall's left, never through them: its strip starts at the
-            // frame's left edge)
-            if (inked && sided.left > 0 && geo.extent) {
-                inked = { ...inked, mapInkLeft: Math.min(typeof inked.mapInkLeft === 'number'
-                    ? inked.mapInkLeft : geo.wall.x, geo.extent.x) };
-            }
-            const rulers = inked ? this._bSimpleRulers(book, s, inked, { x: da.x, y: da.y, w: mapW, h: drawH }) : false;
-            const used = geo ? geo.area : area;
-            // the stage line right under the bars' map, the bubble under it,
-            // as wide as the map where the tables stand beside it
-            const lineTop = Math.min(used.y + used.h, da.y + drawH - STAGE.h);
-            this._bStageLine(book, bandSide, geo && geo.wall, { x: da.x, w: mapW }, lineTop);
-            this._bViewBubble(book, viewNo, sheetTitle, da.x + 20, lineTop + STAGE.h + 4,
-                              null, mapW - 20);
-            this._bSimpleTables(book, band);
-            if (book.log) {
-                book.log.simple = { drawH, rulers, tablesY: band.y, colW: band.colW, cols: band.cols.length,
-                                    beside: !!band.beside,
-                                    tables: this._bSimpleTableRects(book, band),
-                                    drawing: geo ? { x: used.x, y: used.y, w: used.w, h: used.h } : null,
-                                    wall: geo ? { x: geo.wall.x, y: geo.wall.y, w: geo.wall.w, h: geo.wall.h } : null };
-            }
-        });
-        book.geo = frame;
-        this._bSimpleRest(book, band, title, sheetTitle, s, pos);
+        return this._bStripNotes(notes);
     }
 
-    // The tables' band under a simple sheet's drawing: the blocks across
-    // the drawing area's width, as short as the columns will take them -
-    // a long table (a bar list, a wall's circuits) running on from one
-    // column to the next, its heads repeated, a short one (SIMPLE_WHOLE
-    // lines or fewer: the cables, the totals) kept whole - so the drawing
-    // gets every line the tables can give back. Where even the drawing's
-    // least (MAP_MIN_FRAC of the area) leaves too little, what the band
-    // cannot hold is carried on (_bPack's rest). { cols, rest, colW, h,
-    // drawH, y }: drawH the drawing's height (its bubble under it), y
-    // where the tables start.
-    // `maxH`: the most the band may take (the drawing needs the rest,
-    // _bSimpleShort); none, and it takes what the drawing can spare at its
-    // least (MAP_MIN_FRAC of the area).
-    _bSimpleBand(book, blocks, maxH = null) {
-        const da = book.geo.da;
-        const colW = Math.max(COL_W, ...blocks.map(b => this._bBlockMinW(b)));
-        const across = Math.max(1, Math.floor((da.w + COL_GAP) / (colW + COL_GAP)));
-        let room = Math.floor(da.h * (1 - MAP_MIN_FRAC)) - BUBBLE_H - COL_GAP;
-        if (maxH != null) room = Math.max(0, Math.min(room, maxH));
-        // a table run on into the band's next column heads it "PORTS
-        // (CONT.)", never a second PORTS beside the first
-        blocks = blocks.map(b => {
-            const t = b.lines && b.lines.titleLine, c = b.lines && b.lines.contTitleLine;
-            if (!t || !c) return b;
-            const heads = b.contHeads || b.lines.contHeads || b.lines.filter(l => l.head);
-            return { ...b, contHeads: heads.map(l => (l === t ? c : l)) };
-        });
-        let pack = null;
-        if (blocks.length && room > 0) {
-            const at = (cap) => this._bPack(blocks, cap, across, SIMPLE_WHOLE);
-            pack = at(room);
-            if (!pack.rest.length) {
-                // (never under the tallest block that stays whole: a multi
-                // split only because the band was squeezed is no layout)
-                const sum = (b) => b.lines.reduce((a, l) => a + l.h, 0);
-                let lo = Math.max(1, ...blocks.filter(b => b.whole || b.lines.length <= SIMPLE_WHOLE)
-                    .map(sum).filter(h => h <= room)), hi = room;
-                lo = Math.min(lo, hi);
-                while (lo < hi) {
-                    const mid = Math.floor((lo + hi) / 2);
-                    if (at(mid).rest.length) lo = mid + 1; else hi = mid;
-                }
-                pack = at(lo);
-            }
-            // ...or each block whole in a column of its own width, side by
-            // side, where the drawing area's width holds them (the data
-            // sheet's wide PORTS with its narrow CABLES beside it, as the
-            // owner's example lays them): the shorter band wins.
-            const own = (b) => Math.ceil(Math.max(this._bBlockMinW(b) || 0, b.lines.naturalW || COL_W));
-            let set = blocks.slice();
-            let widths = set.map(own);
-            let total = widths.reduce((a, w) => a + w, 0) + (set.length - 1) * COL_GAP;
-            // ...a table that can be built narrower (the CABLES, `rebuild`)
-            // built at the width the others leave it, its words wrapping,
-            // where that is no narrower than its widest word (the table
-            // does not grow past it, _bTableLines' minW)
-            const k = set.length > 1 && total > da.w ? set.findIndex(b => typeof b.rebuild === 'function') : -1;
-            if (k >= 0) {
-                const left = Math.floor(da.w - (total - widths[k]));
-                const nb = left > 0 ? set[k].rebuild(left) : null;
-                if (nb && !(nb.lines.minW > left)) {
-                    set = set.map((b, i) => (i === k ? nb : b));
-                    widths = widths.map((w, i) => (i === k ? left : w));
-                    total = widths.reduce((a, w) => a + w, 0) + (set.length - 1) * COL_GAP;
-                }
-            }
-            if (set.length > 1 && total <= da.w) {
-                const side = this._bSpread(set, set.length);
-                const sideH = side ? side.cols.reduce((m, c) => Math.max(m, c.h), 0) : Infinity;
-                const packH = pack.rest.length ? Infinity : pack.cols.reduce((m, c) => Math.max(m, c.h), 0);
-                if (side && side.cols.length === set.length && sideH <= room && sideH < packH) {
-                    let x = da.x;
-                    side.cols.forEach((c, i) => { c.x = x; c.w = widths[i]; x += widths[i] + COL_GAP; });
-                    pack = side;
-                }
-            }
+    // Sentences as a block, a line each, bold.
+    _bStripNotes(notes) {
+        const rows = [...new Set(notes.filter(Boolean))].map(text => [[[{ text, weight: 700 }]]]);
+        return rows.length ? [{ kind: 'notes', rows }] : [];
+    }
+
+    // THE FIBER THAT FEEDS A SCREEN (owner, 2026-12-16: "relevant fiber for
+    // it if need be"): a line for each breakout box its ports land on - its
+    // name, then each input with its cable, its strands and their colors, and
+    // the extension at the box: "XD USL A", "X1", "TAC A (TAC 24)", "10
+    // Violet", "9 Yellow", "fan-out 50'" - and the box that backs it up
+    // beside it or under it (_bFiberLay). [] where no box is on fiber: a
+    // screen on copper, or straight off its processor.
+    _bSimpleFiber(target) {
+        const asgs = (this._assignment && this._assignment.screens) || [];
+        const pairs = new Map();        // a primary's box id ('' for none) -> { box, backs: Map(id -> box) }
+        for (const { carrier, run } of this._bSubjectRuns(this._bSubject(target))) {
+            const asg = asgs.find(a => String(a.layerId) === String(carrier.id));
+            const placed = asg && (asg.ports || []).find(p => p.number === run.num);
+            const home = placed && placed.cardId ? this._bPortHome(placed.cardId, placed.port) : null;
+            if (!home) continue;
+            const id = home.box ? home.box.id : '';
+            if (!pairs.has(id)) pairs.set(id, { box: home.box || null, backs: new Map() });
+            const bb = home.port && home.port.backedBy;
+            const end = bb ? this._bPortHome(bb.cardId, bb.port, bb.cvtId || null) : null;
+            if (end && end.box) pairs.get(id).backs.set(end.box.id, end.box);
         }
-        const cols = pack ? pack.cols.filter(c => c.items.length) : [];
-        const h = cols.reduce((m, c) => Math.max(m, c.h), 0);
-        const drawH = da.h - BUBBLE_H - (h ? h + COL_GAP : 0);
-        // (no room at all: every table on the "(cont.)" sheet)
-        const rest = pack ? pack.rest : (blocks.length && !(room > 0) ? blocks : []);
-        return { cols, rest, colW: Math.min(colW, da.w), h, drawH,
-                 y: da.y + drawH + BUBBLE_H + (h ? COL_GAP : 0) };
+        const said = new Set();         // each box once, however many ports it carries
+        const entryOf = (box) => {
+            if (!box || said.has(box.id)) return null;
+            said.add(box.id);
+            return this._bFiberEntry(box);
+        };
+        const rows = [];
+        for (const { box, backs } of pairs.values()) {
+            const main = entryOf(box);
+            const others = [...backs.values()].map(entryOf).filter(Boolean);
+            if (main || others.length) rows.push([main, others[0] || null]);
+            for (const e of others.slice(1)) rows.push([null, e]);
+        }
+        return rows.length ? [{ kind: 'fiber', rows }] : [];
     }
 
-    _bSimpleTables(book, band) {
-        const da = book.geo.da;
-        band.cols.forEach((col, i) => {
-            // (a column of its own width where the blocks stand side by side)
-            const x = col.x != null ? col.x : da.x + i * (band.colW + COL_GAP);
-            const w = col.w != null ? col.w : band.colW;
-            for (const it of col.items) it.line.draw(book.ctx, x, band.y + it.y, w);
+    // A box's lines of it, each the cells of FIBER_COLS, the name on the first
+    // alone: a line an input, and one more for every two strands past its
+    // first two. They are the very inputs the wiring drawing's box prints
+    // (app-binder-wiring.js _bwBoxInputs), so the two never disagree - each
+    // strand as it plugs in AT THE BOX, a TAC's pair flipped from the
+    // processor's end, an MTP's the legs it delivers - and the extension
+    // after them. An input with no strands (copper, or none picked) has its
+    // words in the cable's column. null where no input is on fiber.
+    _bFiberEntry(box) {
+        const links = typeof this.fiberBoxLinks === 'function' ? this.fiberBoxLinks(box).filter(l => l.cable || l.copper) : [];
+        const name = { text: this._bBoxTitle(box), weight: 700 };
+        if (!links.length) {
+            // (a trunk typed on the box, with no cable of the show's)
+            const typed = typeof this.pullBoxFiberText === 'function' ? this.pullBoxFiberText(box) : '';
+            return typed ? [{ name, cable: { text: typed } }] : null;
+        }
+        if (!links.some(l => l.cable && !this._bfIsSnake(l.cable))) return null;
+        return this._bwBoxInputs(box).flatMap(({ head, sub, strands }, i) => {
+            const ext = ((this._bFiberExtensionParts(links[i])[0] || {}).text || '')
+                .replace(/^ext (.)/, (m, c) => c.toLowerCase()).replace(/ · /g, ', ');
+            const lit = sub ? strands : [];
+            const first = { ...(i ? {} : { name }), ...(box.linkPortsDocumented ? { input: { text: head, weight: 700 } } : {}),
+                            cable: { text: sub || strands.map(p => p.text).join(' ') }, one: lit[0], two: lit[1],
+                            ...(ext ? { ext: { text: ext } } : {}) };
+            const more = [];
+            for (let k = 2; k < lit.length; k += 2) more.push({ one: lit[k], two: lit[k + 1] });
+            return [first, ...more];
         });
     }
 
-    // What a simple sheet's band could not hold, on the sheets after it
-    // (`kind` the sheet's own: a map sheet's, where the Wiring checkbox is off).
-    _bSimpleRest(book, band, title, sheetTitle, s, pos, kind = 'wiring') {
-        if (!band.rest.length) return;
-        this._bColumnSheets(book, {
-            colW: band.colW,
-            page: () => ({ kind, title: `${title} (cont.)`, sheetTitle: `${sheetTitle} (CONT.)`,
-                           layerId: s.id, subject: s.name, position: pos ? pos.name : null }),
-        }, [{ kind, name: `${s.name} (cont.)`, blocks: band.rest }]);
+    // THE FIBER'S LINES IN COLUMNS (owner, 2026-12-16, of entries each broken
+    // at a place of its own: "the fiber here is not uniform at the bottom so it
+    // is harder to read"). Every box on the sheet has the same columns
+    // (FIBER_COLS), each as wide as its widest cell there and starting at the
+    // same place, with a gap between and nothing else; a cell with nothing to
+    // say stays blank, and a column blank down the sheet is not there. `w`
+    // wide:
+    //   - a box on one line, its backup beside it, a rule between, where both
+    //     halves hold their widest line - and pairs side by side where that
+    //     takes fewer lines;
+    //   - else a box a line, its backup right under it, a hairline between one
+    //     pair and the next;
+    //   - where not even one fits (beside a drawing), every line broken at
+    //     the same columns (`broken`), set in past the first.
+    // { w, h, entries: [{ x, y, lines }], rules: [{ x, y, w, h }], broken },
+    // from 0, 0, its lines the pieces _bStripDraw draws.
+    _bFiberLay(book, b, w) {
+        const C = this._bFiberCols(book, b);
+        const tall = (e) => (e ? e.length * C.parts.length : 0);
+        const entries = [], rules = [];
+        const entry = (e, x, y) => {
+            if (!e) return;
+            entries.push({ x, y, lines: e.flatMap(line => C.parts.map((part, n) => part.map(c => ({ c, p: line[c.key] }))
+                .filter(({ p }) => p && p.text)
+                .map(({ c, p }) => ({ text: p.text, weight: p.weight || 400, swatch: p.swatch || null, col: c.key,
+                                      x: (n ? STRIP.indent : 0) + c.x - part[0].x, w: c.w })))) });
+        };
+        C.parts = [C.cols];
+        const pairW = 2 * C.one + STRIP.pair;
+        if (C.halves === 2 && pairW <= w) {
+            let k = 1, best = Infinity;
+            for (let n = 1; n <= b.rows.length && n * pairW + (n - 1) * STRIP.col <= w; n++) {
+                let h = 0;
+                for (let i = 0; i < b.rows.length; i += n) h += Math.max(...b.rows.slice(i, i + n).flat().map(tall)) * LIST_H + (i ? STRIP.row : 0);
+                if (h < best - STRIP.row) { best = h; k = n; }
+            }
+            let y = 0;
+            for (let i = 0; i < b.rows.length; i += k) {
+                const row = b.rows.slice(i, i + k), h = Math.max(...row.flat().map(tall)) * LIST_H;
+                if (i) y += STRIP.row;
+                row.forEach(([main, back], j) => {
+                    const x = j * (pairW + STRIP.col);
+                    entry(main, x, y);
+                    entry(back, x + C.one + STRIP.pair, y);
+                    if (main && back) rules.push({ x: x + C.one + STRIP.pair / 2 - 1, y, w: 2, h });
+                });
+                y += h;
+            }
+            return { w: k * pairW + (k - 1) * STRIP.col, h: y, entries, rules, broken: false };
+        }
+        if (C.one > w) C.parts = this._bFiberBreak(C, w);
+        const wide = this._bFiberPartsW(C.parts);
+        let y = 0;
+        b.rows.forEach((pair, i) => {
+            if (i) {
+                rules.push({ x: 0, y: y + STRIP.row / 2 - 0.5, w: wide, h: 1 });
+                y += STRIP.row;
+            }
+            for (const e of pair) {
+                entry(e, 0, y);
+                y += tall(e) * LIST_H;
+            }
+        });
+        return { w: wide, h: y, entries, rules, broken: C.parts.length > 1 };
+    }
+
+    // The columns of a block of fiber: { cols: [{ key, x, w }], one (how wide
+    // a box's line stands), halves (2 where a box has its backup beside it) }.
+    _bFiberCols(book, b) {
+        const lines = b.rows.flat().filter(Boolean).flat();
+        let x = 0;
+        const cols = FIBER_COLS.map(key => {
+            const cells = lines.map(l => l[key]).filter(p => p && p.text);
+            if (!cells.length) return null;
+            const w = Math.ceil(Math.max(...cells.map(p => {
+                book.measureCtx.font = this._bFont(SZ.cell, p.weight || 400);
+                return (p.swatch ? SWATCH_W : 0) + book.measureCtx.measureText(p.text).width;
+            })));
+            const c = { key, x, w };
+            x += w + STRIP.cell;
+            return c;
+        }).filter(Boolean);
+        return { cols, one: x - STRIP.cell, halves: b.rows.some(r => r[0]) && b.rows.some(r => r[1]) ? 2 : 1 };
+    }
+
+    // How wide lines broken into `parts` (runs of columns) stand.
+    _bFiberPartsW(parts) {
+        return Math.max(...parts.map((p, n) => (n ? STRIP.indent : 0) + p[p.length - 1].x + p[p.length - 1].w - p[0].x));
+    }
+
+    // The columns broken into as few lines as hold them `w` wide, the
+    // narrowest such way, a link's two strands together where any way keeps
+    // them so; `n`: into that many, whatever the width.
+    _bFiberBreak({ cols }, w, n = 0) {
+        let best = null;
+        for (let mask = 0; mask < (1 << (cols.length - 1)); mask++) {
+            const parts = [[]];
+            cols.forEach((c, i) => {
+                if (i && (mask & (1 << (i - 1)))) parts.push([]);
+                parts[parts.length - 1].push(c);
+            });
+            if (n && parts.length !== n) continue;
+            const wide = this._bFiberPartsW(parts);
+            const cost = [!n && wide > w ? 1 : 0, parts.length, parts.some(p => p[0].key === 'two') ? 1 : 0, wide];
+            const at = best ? cost.findIndex((v, i) => Math.abs(v - best.cost[i]) > 1e-6) : 0;
+            if (!best || (at >= 0 && cost[at] < best.cost[at])) best = { parts, cost };
+        }
+        return best.parts;
+    }
+
+    // The header and footer bars by size, in the pull sheet's words (owner,
+    // 2026-11-18: "Header foot should have total numbers of headers and
+    // footers too"): "Header total 9 · 8 × Header Bar, Double · 1 × Header
+    // Bar, Single", the footer's beside it, each corner piece with its side -
+    // a group's whole wall once, a bar across a seam on the screen it starts
+    // on (RiggingMath.tally over each screen's own row, as the Header/Footer
+    // tab counts them).
+    _bSimpleTotals(target) {
+        const { layers } = this._bSubject(target);
+        const row = [];
+        for (const kind of ['header', 'footer']) {
+            const lists = layers.map(l => (typeof this.riggingBarsOf === 'function' ? this.riggingBarsOf(l, kind) : []))
+                .filter(b => b.length);
+            const corners = typeof this.riggingCornersBySize === 'function' ? this.riggingCornersBySize(layers, kind) : {};
+            const { total, bySize } = RiggingMath.tally(lists);
+            const sizes = (by) => Object.keys(by).map(Number).sort((a, b) => a - b);
+            const pieces = sizes(corners).reduce((n, size) => n + corners[size], 0);
+            if (!(total + pieces)) continue;
+            row.push([[{ text: `${kind === 'footer' ? 'Footer' : 'Header'} total ${this._bQty(total + pieces)}`, weight: 700 },
+                       ...sizes(bySize).map(size => ({ text: `${this._bQty(bySize[size])} × ${RiggingMath.barName(size, kind)}` })),
+                       ...sizes(corners).map(size => ({ text: `${this._bQty(corners[size])} × ${RiggingMath.cornerName(size, kind)}` }))]]);
+        }
+        return row.length ? [{ kind: 'totals', rows: [row] }] : [];
+    }
+
+    // An entry's lines `w` wide: as many pieces to a line as fit, broken at
+    // the " · " between them - inside a piece only where no line holds it, at
+    // its words - every line but the first set in (STRIP.indent). A line's
+    // pieces carry their x from the entry's left.
+    _bStripLines(book, entry, w) {
+        const ctxM = book.measureCtx;
+        const measure = (t, weight) => { ctxM.font = this._bFont(SZ.cell, weight); return ctxM.measureText(t).width; };
+        const gap = measure(' ', 400);
+        const lines = [];
+        for (const para of entry) {
+            let line = null, x = 0;
+            const open = () => { x = lines.length ? STRIP.indent : 0; line = []; lines.push(line); };
+            open();
+            para.forEach((p, i) => {
+                const weight = p.weight || 400;
+                const text = p.text + (i < para.length - 1 ? ' ·' : '');
+                const put = (t) => {
+                    const pw = measure(t, weight);
+                    line.push({ text: t, weight, x, w: pw });
+                    x += pw + gap;
+                };
+                if (line.length && x + measure(text, weight) > w) open();
+                if (x + measure(text, weight) <= w) { put(text); return; }
+                this._bCellLines(book, text, SZ.cell, weight, w - STRIP.indent, Infinity, true).forEach((t, k) => {
+                    if (k) open();
+                    put(t);
+                });
+            });
+        }
+        return lines;
+    }
+
+    // How wide an entry's lines stand.
+    _bStripLinesW(lines) {
+        return Math.max(0, ...lines.map(l => (l.length ? l[l.length - 1].x + l[l.length - 1].w : 0)));
+    }
+
+    // A block's rows as it prints them - two halves where it has both a main
+    // entry and a second, else one - and how wide its widest entry stands on
+    // one line.
+    _bStripCells(book, b) {
+        const halves = b.rows.some(r => r[0]) && b.rows.some(r => r[1]) ? 2 : 1;
+        const cells = b.rows.map(r => (halves === 2 ? [r[0], r[1]] : [r[0] || r[1]]));
+        const natural = Math.max(...cells.flat().filter(Boolean).map(e => this._bStripLinesW(this._bStripLines(book, e, Infinity))));
+        return { halves, cells, natural: Math.ceil(natural) + 1 };
+    }
+
+    // The blocks laid out `w` wide, one under the other: a block's rows in
+    // as many columns as stand it on the fewest lines, each column as wide
+    // as its entries want and no wider, two entries of a row side by side in it
+    // with a rule between - the fiber in columns of its own (_bFiberLay). `k`:
+    // the type scale it prints at. { k, w, h, broken, blocks: [{ kind, x, y,
+    // w, h, entries: [{ x, y, lines }], rules: [{ x, y, w, h }] }] }, from 0,
+    // 0, the blocks before the scale.
+    _bStripLay(book, blocks, width, k = 1) {
+        const w = width / k;
+        const out = [];
+        let y = 0;
+        for (const b of blocks) {
+            if (out.length) y += STRIP.row;
+            if (b.kind === 'fiber') {
+                const f = this._bFiberLay(book, b, w), down = (list) => list.map(q => ({ ...q, y: q.y + y }));
+                out.push({ kind: b.kind, x: 0, y, ...f, entries: down(f.entries), rules: down(f.rules) });
+                y += f.h;
+                continue;
+            }
+            const { halves, cells, natural } = this._bStripCells(book, b);
+            let best = null;
+            for (let k = 1; k <= cells.length; k++) {
+                const room = ((w - (k - 1) * STRIP.col) / k - (halves - 1) * STRIP.pair) / halves;
+                if (k > 1 && room < Math.min(natural, STRIP.least)) break;
+                const half = Math.floor(Math.min(room, natural));
+                const laid = cells.map(r => r.map(e => (e ? this._bStripLines(book, e, half) : null)));
+                const rows = [];
+                let h = 0;
+                for (let i = 0; i < laid.length; i += k) {
+                    if (i) h += STRIP.row;
+                    const row = laid.slice(i, i + k);
+                    const rh = Math.max(...row.flat().filter(Boolean).map(l => l.length)) * LIST_H;
+                    rows.push({ row, y: h, h: rh });
+                    h += rh;
+                }
+                // (an entry whole on its line over a hair of height)
+                if (!best || h < best.h - STRIP.row) best = { k, half, rows, h };
+            }
+            const pairW = best.half * halves + (halves - 1) * STRIP.pair;
+            const block = { kind: b.kind, x: 0, y, w: best.k * pairW + (best.k - 1) * STRIP.col, h: best.h, entries: [], rules: [] };
+            for (const r of best.rows) {
+                r.row.forEach((pair, i) => {
+                    const x = i * (pairW + STRIP.col);
+                    pair.forEach((lines, j) => {
+                        if (lines) block.entries.push({ x: x + j * (best.half + STRIP.pair), y: y + r.y, lines });
+                    });
+                    if (pair[0] && pair[1]) block.rules.push({ x: x + best.half + STRIP.pair / 2 - 1, y: y + r.y, w: 2, h: r.h });
+                });
+            }
+            out.push(block);
+            y += best.h;
+        }
+        return { k, w: Math.ceil(k * Math.max(...out.map(b => b.w))), h: Math.ceil(k * y), broken: out.some(b => b.broken), blocks: out };
+    }
+
+    // The widths the blocks are tried at beside a drawing, widest first: one
+    // column of them as they want to stand, and two narrower - the fiber a box
+    // and its backup side by side, a box a line, and its lines broken in two
+    // and in three.
+    _bStripWidths(book, blocks) {
+        const fiber = blocks.find(b => b.kind === 'fiber');
+        if (fiber) {
+            const C = this._bFiberCols(book, fiber);
+            return [...(C.halves === 2 ? [2 * C.one + STRIP.pair] : []), C.one,
+                    ...[2, 3].filter(n => n <= C.cols.length).map(n => this._bFiberPartsW(this._bFiberBreak(C, 0, n)))].map(Math.ceil);
+        }
+        const cells = blocks.map(b => this._bStripCells(book, b));
+        const width = (of) => Math.min(STRIP.beside, Math.max(...cells.map(c => c.halves * of(c) + (c.halves - 1) * STRIP.pair)));
+        const one = width(c => c.natural), least = width(c => Math.min(c.natural, STRIP.narrow));
+        return [...new Set([one, (one + least) / 2, least].map(Math.ceil))];
+    }
+
+    // ...and drawn with its top left at x0, y0. Each entry is logged as one
+    // text. Returns the blocks' places, [{ kind, x, y, w, h, texts }].
+    _bStripDraw(book, strip, x0, y0) {
+        const { ctx } = book;
+        const { k } = strip;
+        ctx.save();
+        ctx.translate(x0, y0);
+        ctx.scale(k, k);
+        const placed = strip.blocks.map(b => {
+            const texts = b.entries.map(e => {
+                e.lines.forEach((line, n) => line.forEach(p => {
+                    const x = e.x + p.x, y = e.y + LIST_H * n + SZ.cell;
+                    if (p.swatch) this._bSwatch(ctx, p.swatch, x, y);
+                    this._bText(book, p.text, x + (p.swatch ? SWATCH_W : 0), y, { size: SZ.cell, weight: p.weight, log: false });
+                }));
+                const text = e.lines.flat().map(p => p.text).join(b.kind === 'fiber' ? '  ' : ' ');
+                if (book.log && book.page && book.page.painting) {
+                    book.log.texts.push(text);
+                    if (book.log.textInfo) book.log.textInfo.push({ text, size: SZ.cell * k, weight: 400 });
+                }
+                return text;
+            });
+            ctx.fillStyle = RULE;
+            for (const r of b.rules) ctx.fillRect(r.x, r.y, r.w, r.h);
+            return { kind: b.kind, size: SZ.cell * k, x: x0 + k * b.x, y: y0 + k * b.y, w: k * b.w, h: k * b.h, texts,
+                     // (the fiber's cells: their columns, where each starts)
+                     ...(b.kind === 'fiber' ? { broken: b.broken, entries: b.entries.map(e => ({ x: x0 + k * e.x, y: y0 + k * e.y,
+                         lines: e.lines.map(line => line.map(p => ({ col: p.col, text: p.text, x: x0 + k * (e.x + p.x) }))) })) } : {}) };
+        });
+        ctx.restore();
+        return placed;
     }
 
     // The rulers over a simple sheet's drawing, the map sheets' own: a
@@ -10484,7 +10878,7 @@ class _Binder {
     // over its head, and the row ruler's numbers and ticks down its left
     // (the widest number the wall can have, rows or columns, a turned
     // picture swapping them). { top, left } in page units.
-    _bSimpleRulerBand(book, s) {
+    _bRulerBand(book, s) {
         let most = 1;
         for (const l of s.layers || []) {
             for (const p of l.panels || []) {
@@ -10502,45 +10896,6 @@ class _Binder {
         return { top: COL_RULER_H + 6, left: Math.ceil(20 + w + 8) };
     }
 
-    // The rows a circuit feeds, as a ROWS cell: "3", "1-2", "1, 4". A
-    // screen's rows are its own, numbered from its top as the rulers
-    // number them; a group printed as one numbers its wall's rows straight
-    // through (_bRulersAcross gathers them the same way).
-    _bCircuitRows(s, carrier, num) {
-        const c = (typeof this.screenCircuits === 'function' ? this.screenCircuits(carrier) : [])
-            .find(x => x.num === num);
-        if (!c) return '';
-        const panels = (c.panels || []).map((p, i) => ({ p, l: (c.layers && c.layers[i]) || carrier }))
-            .filter(({ p, l }) => p && (s.kind !== 'member' || l === s.member));
-        let rows;
-        if (s.kind === 'group') {
-            // the wall's rows as its rulers number them (_bRulersAcross):
-            // gathered by where each member's cabinets draw on the power
-            // view, its Show Look offset included - never by the Pixel Map
-            // places, where two walls side by side on stage can stand one
-            // over the other
-            if (!this._simpleRowCache || this._simpleRowCache.s !== s) {
-                this._simpleRowCache = { s, ...this._bWallBands(s.layers, 'power', 'y', true) };
-            }
-            const { bands, drawn } = this._simpleRowCache;
-            rows = panels.map(({ p, l }) => {
-                const d = drawn(l, p);
-                return bands.findIndex(b => Math.abs(d.a + d.s / 2 - b.c) <= b.tol) + 1;
-            }).filter(n => n > 0);
-        } else {
-            rows = panels.map(({ p }) => (Number(p.row) || 0) + 1);
-        }
-        const list = [...new Set(rows)].sort((a, b) => a - b);
-        const out = [];
-        for (let i = 0; i < list.length; i++) {
-            let j = i;
-            while (j + 1 < list.length && list[j + 1] === list[j] + 1) j++;
-            out.push(j > i ? `${list[i]}-${list[j]}` : String(list[i]));
-            i = j;
-        }
-        return out.join(', ');
-    }
-
     // A wall's columns ('x') or rows ('y') as its rulers number them
     // (_bRulersAcross): the renderer's wallBands (canvas.js), the one
     // numbering a group's columns and rows go by, the swap list's too.
@@ -10553,93 +10908,6 @@ class _Binder {
         if (r && typeof r.wallBands === 'function') return r.wallBands(layers, view, axis, turned);
         // no renderer: the cabinets where they stand, no offset
         return window.CanvasRenderer.prototype.wallBands.call({}, layers, view, axis, turned);
-    }
-
-    // Every bar where it hangs, header then footer: its size in the bar
-    // words the pull sheet uses, the columns it spans as the sheet's
-    // column ruler numbers them - a group's straight through its wall -
-    // and on a curved row the angle at the joint after it. A bar is never
-    // cut to the wall: one across a seam spans both walls' columns, and
-    // one hanging past the wall's edge (a bar over a half column is its
-    // full stock length, 2026-11-10) says so.
-    _bSimpleBarList(book, target) {
-        const s = this._bSubject(target);
-        const rows = [];
-        let curved = false;
-        const { bands, offs } = this._bWallBands(s.layers, 'rigging', 'x');
-        const first = bands[0], last = bands[bands.length - 1];
-        for (const kind of ['header', 'footer']) {
-            const word = kind === 'footer' ? 'Footer' : 'Header';
-            for (const l of s.layers) {
-                // its corner pieces too, where they hang among the bars
-                // (release QA, 2026-12-03: the TOTALS counted a corner the
-                // list left out), each named as the totals name it
-                const pieces = typeof this.riggingCornerPiecesOf === 'function'
-                    && typeof this._riggingKindsOf === 'function' && this._riggingKindsOf(l).includes(kind)
-                    ? this.riggingCornerPiecesOf(l).map(pc => ({ start: pc.start, size: pc.size, corner: true })) : [];
-                const placed = (typeof this.riggingPlaced === 'function' ? this.riggingPlaced(l, kind) : [])
-                    .concat(pieces).sort((a, b) => a.start - b.start);
-                if (!placed.length) continue;
-                const out = this.riggingCurveOn && this.riggingCurveOn(l) && typeof this.riggingCurveSolve === 'function'
-                    ? this.riggingCurveSolve(l) : null;
-                const joints = out && Array.isArray(out.joints) ? out.joints : null;
-                if (joints) curved = true;
-                const colsOf = typeof this.riggingColumns === 'function' ? this.riggingColumns(l) : null;
-                const minX = Math.min(...(l.panels || []).filter(p => p && !p.hidden).map(p => Number(p.x) || 0));
-                const off = offs.get(l) || { dx: 0 };
-                for (const b of placed) {
-                    let span = `${b.start + 1}-${b.start + b.size}`;
-                    if (colsOf && typeof this.riggingBarSpan === 'function' && Number.isFinite(minX) && first) {
-                        const [x0, x1] = this.riggingBarSpan(colsOf, b.start, b.size).map(x => x + minX + off.dx);
-                        const on = bands.map((c, i) => [c, i + 1]).filter(([c]) => c.c > x0 && c.c < x1).map(([, n]) => n);
-                        const past = x0 < first.a - 1 || x1 > last.b + 1;
-                        span = on.length ? (on.length > 1 ? `${on[0]}-${on[on.length - 1]}` : String(on[0])) : '';
-                        if (past) span = span ? `${span} · past the edge` : 'past the edge';
-                    }
-                    const j = joints && !b.corner ? joints[b.start + b.size - 1] : null;
-                    rows.push({ cells: [s.layers.length > 1 ? `${l.name} · ${word}` : word,
-                                        b.corner ? RiggingMath.cornerName(b.size, kind) : RiggingMath.barName(b.size, kind), span,
-                                        Number.isFinite(j) ? `${+j.toFixed(1)}°` : ''] });
-                }
-            }
-        }
-        if (!rows.length) return [];
-        const cols = [{ title: 'row', w: 1.2 }, { title: 'bar', w: 1.6 }, { title: 'columns', w: 0.8 }];
-        if (curved) cols.push({ title: 'angle after', w: 0.8 });
-        return [{ lines: this._bTableLines(book, {
-            title: 'Bars', cols,
-            rows: rows.map(r => ({ cells: curved ? r.cells : r.cells.slice(0, 3) })),
-        }) }];
-    }
-
-    // The header and footer totals (owner, 2026-11-18: "Header foot should
-    // have total numbers of headers and footers too"): each bar size in the
-    // pull sheet's words ("Header Bar, Double"), each corner piece, and
-    // each side's total - a group's whole wall once, a bar across a seam on
-    // the screen it starts on (RiggingMath.tally over each screen's own
-    // row, as the Header/Footer tab counts them).
-    _bSimpleBarTotals(book, target) {
-        const s = this._bSubject(target);
-        const rows = [];
-        for (const kind of ['header', 'footer']) {
-            const lists = s.layers.map(l => (typeof this.riggingBarsOf === 'function' ? this.riggingBarsOf(l, kind) : []))
-                .filter(b => b.length);
-            const corners = typeof this.riggingCornersBySize === 'function' ? this.riggingCornersBySize(s.layers, kind) : {};
-            if (!lists.length && !Object.keys(corners).length) continue;
-            const { total, bySize } = RiggingMath.tally(lists);
-            Object.keys(bySize).map(Number).sort((a, b) => a - b)
-                .forEach(size => rows.push({ cells: [RiggingMath.barName(size, kind), this._bQty(bySize[size])] }));
-            let pieces = 0;
-            Object.keys(corners).map(Number).sort((a, b) => a - b).forEach(size => {
-                pieces += corners[size];
-                rows.push({ cells: [RiggingMath.cornerName(size, kind), this._bQty(corners[size])] });
-            });
-            rows.push({ cells: [`${kind === 'footer' ? 'Footer' : 'Header'} total`, this._bQty(total + pieces)], bold: true });
-        }
-        if (!rows.length) return [];
-        return [{ lines: this._bTableLines(book, {
-            title: 'Totals', cols: [{ title: 'bar', w: 1.6 }, { title: 'qty', w: 0.6, align: 'right' }], rows,
-        }) }];
     }
 
     // The show at a glance: the Show Look, cropped to the SCREENS' bounds
@@ -10742,7 +11010,7 @@ class _Binder {
         const S = this._bMapScale(book);
         const saved = { canvas: r.canvas, ctx: r.ctx, exportMode: r.exportMode, transparent: r.exportTransparentBg,
                         printer: r.printerMode, viewMode: r.viewMode, zoom: r.zoom, panX: r.panX, panY: r.panY,
-                        noBadge: r.binderNoBadge };
+                        noBadge: r.binderNoBadge, stages: r.renderStages };
         let used = null;
         try {
             r.viewMode = 'show-look';
@@ -10774,7 +11042,17 @@ class _Binder {
             r.zoom = zoom * S;
             r.panX = -x1 * zoom * S;
             r.panY = -y1 * zoom * S;
+            // THE NAME PLATES OVER THE OUTLINES (owner, 2026-12-15: a group's
+            // name cut in half by the seam of its two screens): the map
+            // without them, then, once every outline is down, the plates
+            // alone where the renderer puts them (_bPlatePass)
+            const stagesAll = (window.CanvasRenderer && window.CanvasRenderer.RENDER_STAGES) || [];
+            if (stagesAll.includes('Screen name')) {
+                r.renderStages = new Set(stagesAll.filter(n => n !== 'Screen name' && n !== 'Canvas outline' && n !== 'Background'
+                                                               && (!saved.stages || saved.stages.has(n))));
+            }
             r.render();
+            const plate = stagesAll.includes('Screen name') ? this._bPlatePass(book, off, r.renderStages) : null;
             // (the sheet's overlay line names these, app-binder-overlays.js)
             this._bInkMark(book, 'map ground', 'overview');
             book.ctx.fillStyle = '#f4f4f4';
@@ -10795,11 +11073,13 @@ class _Binder {
             book.ctx.lineWidth = 3;
             for (const sr of screenRects) book.ctx.strokeRect(sr.x, sr.y, sr.w, sr.h);
             this._bInkMark(book, null);
+            if (plate && plate.ink) this._bLayPlates(book, plate.canvas, [dx, dy, drawW, drawH], plate.ink);
         } finally {
             r.canvas = saved.canvas; r.ctx = saved.ctx; r.exportMode = saved.exportMode;
             r.exportTransparentBg = saved.transparent; r.printerMode = saved.printer;
             r.viewMode = saved.viewMode; r.zoom = saved.zoom; r.panX = saved.panX; r.panY = saved.panY;
             r.binderNoBadge = saved.noBadge;
+            r.renderStages = saved.stages;
         }
         return used;
     }
@@ -11361,7 +11641,12 @@ class _Binder {
                 if (!s) continue;
                 if (!homeRun) homeRun = this.parseCableLength(s.length);
                 circuits += (s.legs || []).length;
-                amps += (s.legs || []).reduce((a, l) => a + (Number(l.amps) || 0), 0);
+                // each circuit at the figure it counts at in the distro's
+                // Load line beside it: its average where it reads at
+                // average (owner, 2026-12-14 and 2026-12-17; paper has no
+                // hover, so no max here)
+                amps += (s.legs || []).reduce((a, l) => a + (typeof this.circuitReadAmps === 'function'
+                    ? this.circuitReadAmps(l.amps, l.ampsAvg, l.readsAvg) : (Number(l.amps) || 0)), 0);
                 if ((s.legs || []).length) lone = { layer, circuit: s.legs[0].circuit };
             }
             // A DIRECT output with one circuit on it has ONE cable, distro
@@ -11400,8 +11685,13 @@ class _Binder {
         // A breakout box fed straight off an output (app-box-power.js): its
         // own row, the box named in full where a screen would be. On a multi
         // listed above, whose row counts it already, its amps stand with its
-        // name and the two figure columns stay blank.
+        // name and the two figure columns stay blank. Each box chained after
+        // it is a row under that one with its own link's cable.
         let fedBoxes = 0;
+        // A box plugged straight in has no cable, so neither cell.
+        const nameOf = (cable) => (cable && !cable.direct ? cable.name : '');
+        const lengthOf = (cable) => (cable && cable.ft != null ? this.pullLengthText(cable.ft, 'circuit')
+            : (cable && cable.bad ? 'length unreadable' : (cable && cable.direct ? '' : 'no length')));
         if (typeof this.boxPowerOnDistros === 'function') {
             for (const p of this.boxPowerOnDistros().filter(x => String(x.d.id) === String(d.id))
                 .sort((a, b) => Number(a.at.number) - Number(b.at.number) || Number(a.at.tail) - Number(b.at.tail))) {
@@ -11411,12 +11701,15 @@ class _Binder {
                 const watts = this._boxPowerChainWatts(p.chain, p.volts);
                 const counted = onMulti.has(Number(p.at.number));
                 const a = this._bNum(p.volts > 0 ? watts / p.volts : 0, 1);
-                boxes.push({ cells: [name, cable ? cable.name : '',
-                                     cable && cable.ft != null ? this.pullLengthText(cable.ft, 'circuit')
-                                         : (cable && cable.bad ? 'length unreadable' : 'no length'),
+                boxes.push({ cells: [name, nameOf(cable), lengthOf(cable),
                                      `breakout box ${p.chain.map(e => this.boxPowerTitle(e.box)).join(' + ')}`
                                          + (counted ? ` · ${a} A` : ''),
                                      counted ? '' : '1', counted ? '' : a] });
+                for (const row of this._boxPowerRowsOf(p, '').slice(1)) {
+                    const link = this.boxPowerCable(row.entry.box.id);
+                    boxes.push({ cells: [this.boxPowerTitle(row.entry.box), nameOf(link), lengthOf(link),
+                                         row.where, '', ''] });
+                }
                 if (!counted) allCircuits += 1;
                 fedBoxes += p.chain.length;
             }
@@ -12089,34 +12382,18 @@ class _Binder {
                 // socket nothing is on - a primary pin or the return it
                 // carries - belongs to no feed and prints nowhere (owner,
                 // 2026-10-17); an older file may still hold one.
-                // A socket with a screen on it and no home run typed is
-                // listed too, "no length", as its Pull list lists it
-                // (owner, 2026-10-22) - it was left out here.
+                // One with no home run typed has no row, as on the pull
+                // sheet (owner, 2026-12-15: "Blank always means nothing
+                // gets added").
                 const occ = this._assignment && this._assignment.occupancy;
-                const typed = Object.entries(o.rec.portCables || {}).filter(([socket]) => mine(socket));
-                const loose = occ ? Object.keys(occ[card.id] || {})
-                    .filter(socket => !(o.rec.portCables || {})[socket]
-                        && this._bShownOccupants(card.id, socket).length)
-                    .filter(mine)
-                    .sort((a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0))
-                    .map(socket => [socket, null]) : [];
-                for (const [socket, c] of [...typed, ...loose]) {
+                for (const [socket, c] of Object.entries(o.rec.portCables || {}).filter(([k]) => mine(k))) {
                     const ft = this.parseCableLength(c && c.ft);
-                    const has = Number.isFinite(ft) && ft > 0;
+                    if (!(Number.isFinite(ft) && ft > 0)) continue;
                     // (a socket only hidden screens are on prints nothing:
                     // its length stays in the app, owner 2026-11-17)
                     if (occ && !this._bShownOccupants(card.id, socket).length) continue;
                     const connId = this.dataPortConnectorId({ rec: o.rec }, c && c.connector);
                     const snake = this.dataPortSnake(o, socket);
-                    if (!has) {
-                        // a snaked socket's run is the snake's row; with
-                        // no assignment read, nothing says it is placed
-                        if (!snake && occ) {
-                            runs.push({ cells: [`${o.title} ${local(socket)}`, 'cable', 'no length',
-                                                this.dataCableWord(connId)] });
-                        }
-                        continue;
-                    }
                     if (snake) {
                         runs.push({ cells: [`${o.title} ${local(socket)}`, 'ext', this.pullLengthText(ft, 'data'),
                                             snake.name || 'snake'] });
@@ -12134,10 +12411,9 @@ class _Binder {
                         if (!occ || !this._bShownOccupants(card.id, m.number).length) continue;
                         const c = (o.rec.portCables || {})[`r${m.number}`] || null;
                         const ft = this.parseCableLength(c && c.ft);
-                        const has = Number.isFinite(ft) && ft > 0;
+                        if (!(Number.isFinite(ft) && ft > 0)) continue;
                         const connId = this.dataPortConnectorId({ rec: o.rec }, c && c.connector);
-                        runs.push({ cells: [`${o.title} ${m.socket}`, 'cable',
-                                            has ? this.pullLengthText(ft, 'data') : 'no length',
+                        runs.push({ cells: [`${o.title} ${m.socket}`, 'cable', this.pullLengthText(ft, 'data'),
                                             this.dataCableWord(connId)] });
                     }
                 }

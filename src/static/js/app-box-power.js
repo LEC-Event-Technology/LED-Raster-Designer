@@ -138,6 +138,56 @@ class _BoxPower {
             ? this.pullBoxTitle(box) : (box.displayTitle || box.name || box.deviceName || 'a breakout box');
     }
 
+    // A box's title in the parts a narrow tag breaks it in, its model and
+    // the name typed on it, ["XD", "SL B"]; the title alone where it is one
+    // word.
+    boxPowerTitleParts(box) {
+        const title = this.boxPowerTitle(box), name = String((box && box.name) || '').trim();
+        const cut = name && title.endsWith(` ${name}`) ? title.length - name.length - 1 : title.indexOf(' ');
+        return cut > 0 ? [title.slice(0, cut), title.slice(cut + 1)] : [title];
+    }
+
+    // What a chained box's tag says it is fed from, `prev` the box before it
+    // in the chain: "from A" where the two names differ in their last word
+    // alone ("XD USR A", "XD USR C"), else its whole name.
+    boxPowerFromText(prev, box) {
+        const a = this.boxPowerTitle(prev).split(' '), b = this.boxPowerTitle(box).split(' ');
+        const same = a.length > 1 && a.length === b.length && a.slice(0, -1).every((w, i) => w === b[i]);
+        return `from ${same ? a[a.length - 1] : a.join(' ')}`;
+    }
+
+    // A free circuit of a distro's output as its disc would read it were a
+    // screen on it: "VX3-2", the name typed on the multi included; a direct
+    // output's circuit by the output's name alone.
+    boxPowerCircuitName(d, at) {
+        if (!d) return 'a free circuit';
+        const fb = typeof this.faceBox === 'function' ? this.faceBox(d, at.number) : null;
+        const direct = !!(fb && fb.kind === 'direct');
+        for (const layer of (this.project && this.project.layers) || []) {
+            if ((layer.type || 'screen') !== 'screen' || typeof this._powerNaming !== 'function') continue;
+            const nm = this._powerNaming(layer);
+            if (!nm || !nm.slots || !nm.tpl || !nm.tpl.ok) continue;
+            for (const slot of nm.slots.values()) {
+                if (!slot || !slot.name || String(slot.number) !== String(at.number)
+                        || String((layer.powerSocaDistro || {})[slot.multi]) !== String(d.id)) continue;
+                return direct ? `${slot.name}${nm.tpl.suffix}` : `${slot.name}${nm.tpl.sep}${at.tail}${nm.tpl.suffix}`;
+            }
+        }
+        const name = this.distroBoxName(d, at.number);
+        return direct ? name : `${name}-${at.tail}`;
+    }
+
+    // The screens' ports a box feeds: [{ layerId, port (the screen's own
+    // number), back (it feeds the run's far end, a backup) }].
+    boxPowerDataPorts(box) {
+        const hit = this.boxPowerBoxes().find(b => b.box.id === (box && box.id));
+        const occ = this._assignment && this._assignment.occupancy;
+        if (!hit || !occ || !occ[hit.card.id]) return [];
+        return (hit.box.ports || []).flatMap(p => (occ[hit.card.id][String(p.number)] || [])
+            .filter(o => o && o.layerId != null && o.number != null)
+            .map(o => ({ layerId: o.layerId, port: Number(o.number), back: o.role === 'return' })));
+    }
+
     // Every real box in the tree, in tray order: [{ box, card, proc }]. A
     // card cabled on links of its own (a QD-S) is not a box here.
     boxPowerBoxes() {
@@ -607,11 +657,43 @@ class _BoxPower {
             .map(id => ({ id, name: BOX_POWER_CABLES[id] }));
     }
 
+    // The connector a box's cable leaves from, by id (cableConnectorName):
+    // the TRUE1 thru of the box before it in a chain; the 2fer at a
+    // circuit's start, of its first panel's connector; the power out of the
+    // last panel of a run; a distro output's breakout or outlet. Null where
+    // the screens on one multi break out to more than one.
+    _boxPowerSourcePlug(e) {
+        const at = e && e.at;
+        if (!at) return null;
+        if (at.kind === 'chain') return 'true1';
+        if (at.kind === 'distro') {
+            const d = this.getDistros().find(x => String(x.id) === String(at.distroId));
+            if (!d) return null;
+            const n = Number(at.number);
+            const layers = (this.project && this.project.layers) || [];
+            const plugs = new Set((this._distroMultiNumbers(d.id).get(n) || []).map(m =>
+                this.boxTailConnector(d, n, layers.find(l => String(l.id) === String(m.layerId)) || null, m.soca)));
+            return plugs.size > 1 ? null : ([...plugs][0] || this.boxTailConnector(d, n, null));
+        }
+        const layer = ((this.project && this.project.layers) || []).find(l => String(l.id) === String(at.layerId));
+        const c = layer && this.screenCircuits(layer).find(x => Number(x.num) === Number(at.circuit));
+        if (!c) return null;
+        if (at.kind !== 'end') return this.panelInput((c.layers && c.layers[0]) || layer).id;
+        const spot = this.boxPowerAnchor({ at, layer, head: { rec: { panel: this._boxPowerEndKey(e) } } });
+        const on = spot && this.project.layers.find(l => String(l.id) === String(spot.layerId));
+        return this.panelInput(on || layer).id;
+    }
+
     // A powered box's cable: { id, name, ft (or null), bad, text } - text
     // as the chips, the canvas and the paper print it ("10' TRUE1"), the
     // length written from the show's cable stock like a circuit cable.
     // `bad`: a length is stored that is no length (a hand-edited file), and
     // every surface says so rather than reading it as none.
+    // `plugs`: the cable has the same connector on both ends, TRUE1 or
+    // powerCON. Left blank there it is no cable at all (`direct`): the box
+    // plugs straight in, and nothing is listed anywhere (owner, 2026-12-15:
+    // "Blank always means nothing gets added"). A cable from one connector
+    // to another is needed whatever its length, so blank reads "no length".
     boxPowerCable(boxId) {
         const e = this.boxPowerOf(boxId);
         if (!e) return null;
@@ -620,7 +702,9 @@ class _BoxPower {
         const raw = e.rec.ft;
         const ft = this.parseCableLength(raw);
         const bad = ft === null && raw != null && String(raw).trim() !== '';
+        const plugs = (pick.id === 'true1' || pick.id === 'powercon') && this._boxPowerSourcePlug(e) === pick.id;
         return { id: pick.id, name: pick.name, ft, bad, raw: bad ? String(raw) : null,
+                 plugs, direct: plugs && ft === null && !bad,
                  text: bad ? `${pick.name}, length unreadable`
                      : (ft === null ? pick.name : this.cableText(ft, pick.name, 'circuit')) };
     }
@@ -638,12 +722,59 @@ class _BoxPower {
                 wiring ? wiring.words : ''].filter(Boolean).join(' · ');
     }
 
-    // The words a surface prints for a box's cable: "10' TRUE1", "TRUE1, no
-    // length", "TRUE1, length unreadable".
+    // The words a surface prints for a box's cable: "10' TRUE1", "TRUE1 →
+    // IEC, no length", "TRUE1, length unreadable"; '' for a box plugged
+    // straight in.
     boxPowerCableText(cable) {
-        if (!cable) return '';
+        if (!cable || cable.direct) return '';
         if (cable.bad || cable.ft != null) return cable.text;
         return `${cable.name}, no length`;
+    }
+
+    // The boxes of placement `p` as the rows a cable list has them in,
+    // the chain in its order: [{ entry, where, title, depth }]. `where` is
+    // the head's own words, a box after it "daisy chain from XD SR A";
+    // `depth` how far in it stands (0 a circuit of its own).
+    _boxPowerRowsOf(p, where) {
+        const wiring = this.boxPowerStartWiring(p);
+        return p.chain.map((entry, i) => ({
+            entry,
+            depth: (p.layer ? 1 : 0) + (i > 0 ? 1 : 0),
+            where: i > 0 ? `daisy chain from ${this.boxPowerTitle(p.chain[i - 1].box)}` : where,
+            title: `${this.boxPowerTitle(entry.box)}: powered from ${this.boxPowerWhereText(entry)}`
+                + (i === 0 && wiring ? `, ${wiring.words}` : ''),
+        }));
+    }
+
+    // The rows of the boxes on circuit `num` of `layer`: the start first,
+    // then the end of each run in the runs' order.
+    boxPowerCircuitRows(layer, num) {
+        return this.boxPowerOnCircuit(layer, num)
+            .map(p => ({ p, run: this.boxPowerEndRun(p.head) || 0 }))
+            .sort((a, b) => a.run - b.run)
+            .flatMap(({ p }) => this._boxPowerRowsOf(p, `at ${this.boxPowerSpotWords(p.head)}`));
+    }
+
+    // The rows of the boxes fed straight off circuit `tail` of output
+    // `number` of `d`.
+    boxPowerTailRows(d, number, tail) {
+        const p = this.boxPowerAtTail(d, number, tail);
+        return p ? this._boxPowerRowsOf(p, 'breakout box') : [];
+    }
+
+    // What the length field of a box's cable holds, and its tooltip: the
+    // box's gear and the Power tray's cable sheets read the same. A stored
+    // length that is none shows as it is stored, said in the tooltip.
+    boxPowerLengthValue(cable) {
+        if (!cable) return '';
+        return cable.ft != null ? String(cable.ft) : (cable.bad ? cable.raw : '');
+    }
+
+    boxPowerLengthTitle(cable) {
+        return (cable && cable.bad ? `"${cable.raw}" is not a length: type the cable's length again. ` : '')
+            + `The cable's length, in ${this.cableUnitWord()}. It goes on the pull sheet. `
+            + (cable && cable.plugs ? 'Blank = plugs straight in, no cable.' : 'Blank = no length.')
+            + (cable && cable.ft != null ? this.cableStockHint(cable.ft, 'circuit') : '');
     }
 
     // ---- warnings -------------------------------------------------------------
@@ -771,7 +902,7 @@ class _BoxPower {
     // The circuits of output `number` of distro `distroId` that power a
     // breakout box by themselves, through it or its paired connector: a Set
     // of circuit numbers. No screen's circuit is dealt, dropped or moved
-    // onto one (owner, 2026-12-15). Read off the records alone, so the
+    // onto one (owner, 2026-12-15); only Balance moves a box off one. Read off the records alone, so the
     // naming index can ask while it is being built.
     boxPowerTailsOn(distroId, number) {
         const out = new Set();
@@ -890,7 +1021,7 @@ class _BoxPower {
             const who = held ? `${held.layer.name}'s ${this.getPowerCircuitLabel(held.layer, held.circuit)}`
                 : paired.label;
             const names = p.chain.map(e => this.boxPowerTitle(e.box)).join(' + ');
-            out.push({ key: `bpclash:${p.head.box.id}`,
+            out.push({ key: `bpclash:${p.head.box.id}`, layerId: held ? held.layer.id : paired.layerId,
                        text: `Breakout box ${names} is powered from ${this.boxPowerWhereText(p.head)}, and `
                            + `${who} is on that circuit too. Move one of them.` });
         }
@@ -1030,9 +1161,40 @@ class _BoxPower {
         return true;
     }
 
+    // Put boxes fed straight off a distro on other circuits of the same
+    // output: `list` is [{ boxId, from, to }], written together, so one may
+    // take the circuit another leaves (Balance, app-phase-balance.js). Only
+    // the circuit changes: the cable, its length and the boxes chained after
+    // it stay. One no longer where `from` says is left alone. Returns how
+    // many moved; the caller's own undo step and push carry the change.
+    boxPowerMoveTails(list) {
+        const store = this.project && this.project.boxPower;
+        if (!store) return 0;
+        let n = 0;
+        for (const { boxId, from, to } of list || []) {
+            const rec = store[boxId];
+            if (!rec || !rec.at || rec.at.kind !== 'distro' || Number(rec.at.tail) !== Number(from)
+                    || Number(from) === Number(to)) continue;
+            store[boxId] = { ...rec, at: { ...rec.at, tail: Number(to) } };
+            n += 1;
+        }
+        this._boxPowerForget();
+        return n;
+    }
+
+    // Drop what is remembered of the store: it was edited in place.
+    _boxPowerForget() {
+        this._boxPowerMemo = null;
+        this._boxPowerStandMemo = null;
+        this._boxPowerCircuitIdx = null;
+        this._circuitTailCache = null;
+    }
+
     // The cable of box `boxId`'s feed: `patch` { cable } or { ft } (typed
     // text reads the way every typed length does). One undo step.
-    setBoxPowerCable(boxId, patch) {
+    // `afterGesture`: the views are redrawn a beat later, so the Tab a
+    // change rode lands on a real field (_rebuildAfterGesture).
+    setBoxPowerCable(boxId, patch, { afterGesture = false } = {}) {
         const e = this.boxPowerOf(boxId);
         if (!e || !patch) return false;
         const rec = this.project.boxPower[boxId];
@@ -1052,7 +1214,7 @@ class _BoxPower {
         if (this._lockedRefused(this._boxPowerLayersOf(boxId))) return false;
         this.project.boxPower[boxId] = next;
         sendClientLog('box_power_cable', { boxId, cable: next.cable || null, ft: next.ft == null ? null : next.ft });
-        this._boxPowerCommit('Set Breakout Box Cable');
+        this._boxPowerCommit('Set Breakout Box Cable', afterGesture);
         return true;
     }
 
@@ -1366,14 +1528,15 @@ class _BoxPower {
         return this._distroPushQueue;
     }
 
-    _boxPowerCommit(action) {
+    _boxPowerCommit(action, afterGesture = false) {
         this._boxPowerMemo = null;
         this._boxPowerStandMemo = null;
         this._boxPowerCircuitIdx = null;
         this._circuitTailCache = null;
         this.saveState(action);
         this._persistBoxPower();
-        this.boxPowerRefreshViews();
+        if (afterGesture) this._rebuildAfterGesture(() => this.boxPowerRefreshViews());
+        else this.boxPowerRefreshViews();
     }
 
     // Every surface a feed shows on.
@@ -1670,11 +1833,8 @@ class _BoxPower {
         len.type = 'text';
         len.className = 'hw-box-power-ft';
         len.placeholder = this.cableUnit() === 'm' ? '3' : '10';
-        len.value = cur && cur.ft != null ? String(cur.ft) : (cur && cur.bad ? cur.raw : '');
-        len.title = (cur && cur.bad ? `"${cur.raw}" is not a length: type the cable's length again. ` : '')
-            + `The cable's length, in ${this.cableUnitWord()}. It goes on the pull sheet.`
-            + (typeof this.cableStockHint === 'function' && cur && cur.ft != null
-                ? this.cableStockHint(cur.ft, 'circuit') : '');
+        len.value = this.boxPowerLengthValue(cur);
+        len.title = this.boxPowerLengthTitle(cur);
         const commit = () => this.setBoxPowerCable(box.id, { ft: len.value });
         len.addEventListener('change', commit);
         row.appendChild(len);

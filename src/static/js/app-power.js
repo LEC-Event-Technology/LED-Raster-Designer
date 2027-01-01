@@ -461,8 +461,10 @@ class _Power {
     //     240 V screen on a US 120/240 distro is 80% too;
     //   - a US distro marked "100% rated breakers" packs at the breaker;
     //   - a circuit on a UK/EU distro packs at the breaker;
-    //   - a screen on no distro packs at 80% whatever its voltage (owner,
-    //     2026-11-12), but for the UK/EU-only 220 and 230 V (_usByVoltage).
+    //   - a screen on no distro packs to its full Amperage at every voltage
+    //     (owner, 2026-12-17: "if I choose 20 amp, it should be drawn as
+    //     20 amp"); plugged into a distro it follows that distro
+    //     (_noDistroPct).
     // The breaker is the one the circuits are plugged into (owner,
     // 2026-11-12): the distro outputs the screen's own multis are on, the
     // strictest where they differ, else the Amperage box (ownPowerSpec).
@@ -548,7 +550,11 @@ class _Power {
         return { voltage, breakerA, pct, amps, watts: packV(voltage) * amps,
                  us: rule.us, rated100: rule.us && pct >= 1 && !!rule.byDistro, byDistro: !!rule.byDistro,
                  onDistro: !!rule.onDistro, cap: capped ? cap : null,
-                 oldRules: typeof this.oldPowerRulesHold === 'function' && this.oldPowerRulesHold(layer) };
+                 oldRules: typeof this.oldPowerRulesHold === 'function' && this.oldPowerRulesHold(layer),
+                 // kept at 80% on no distro as a show saved before
+                 // 2026-12-17 packed it (keepOldPowerRules)
+                 keptAt80: !rule.byDistro && typeof this.keptNoDistroAt80 === 'function'
+                     && this.keptNoDistroAt80(layer) };
     }
 
     // The connector limit on one screen's circuits below its breaker
@@ -743,9 +749,9 @@ class _Power {
         // 110"), said in one sentence at every voltage. An old distro
         // record with no system picked has no say (round 6: it says so),
         // so its screen packs by the same rule.
-        if (!cap.onDistro) return this.noDistroPackText();
+        if (!cap.onDistro) return this.noDistroPackText(cap);
         if (!cap.byDistro) {
-            return `Its distro has no system picked, so the screen packs as on no distro. ${this.noDistroPackText()}`;
+            return `Its distro has no system picked, so the screen packs as on no distro. ${this.noDistroPackText(cap)}`;
         }
         if (cap.pct < 1) {
             return 'A US circuit carries a continuous load to 80% of its breaker. '
@@ -755,11 +761,16 @@ class _Power {
         return 'A UK/EU circuit packs to its breaker.';
     }
 
-    // The no-distro rule in words (_usByVoltage).
-    noDistroPackText() {
-        return 'A screen on no distro packs to 80% of its breaker, whatever its voltage, as a US circuit '
-            + 'carries a continuous load. Only 220 and 230 V, the UK/EU figures, pack to the breaker, '
-            + 'unless the show\'s distros are US.';
+    // The no-distro rule in words (_noDistroPct). A screen a show saved
+    // before the rule keeps (keepOldPowerRules' `at80`) says what it
+    // packs to while it is kept.
+    noDistroPackText(cap = null) {
+        if (cap && (cap.keptAt80 || cap.oldRules) && !cap.byDistro && cap.pct < 1) {
+            return 'This screen keeps the circuits the show was saved with: a screen on no distro '
+                + 'packed to 80% of its breaker then. Any change to its power packs it to its full Amperage.';
+        }
+        return 'A screen on no distro packs to its full Amperage. Plugged into a distro it follows that '
+            + 'distro: 80% of the breaker unless the distro has 100% rated breakers.';
     }
 
     // The packing % one distro holds its circuits to: 80% on a US system,
@@ -798,8 +809,8 @@ class _Power {
         // and with it every connector rating its circuits are checked at
         // (breakerOverChecks), is the one a show this build saved reads.
         const byVoltage = this._usByVoltage(voltage);
-        const fallback = { pct: this._noDistroPct(voltage, layer, byVoltage), us: byVoltage };
         if (this._capacityProbe) return { pct: this._capacityProbe.pct, us: byVoltage };
+        const fallback = { pct: this._noDistroPct(voltage, layer, byVoltage), us: byVoltage };
         if (!layer) return fallback;
         if (typeof this.getDistros !== 'function') return fallback;
         const group = (layer.group_id && typeof this.groupMembersOf === 'function')
@@ -840,6 +851,13 @@ class _Power {
             const d = decide(entries);
             return { pct: fallback.pct, us: d.us, byDistro: d.byDistro, onDistro: true };
         }
+        // Every entry agreeing with each other, multi 1 among them: multi 1
+        // exists at any % on a screen with circuits, so the distros decide
+        // whatever a stale entry says (the common case of a screen on a
+        // standard US distro, since no distro packs to the breaker).
+        if (entries.every(e => e.pct === entries[0].pct) && entries.some(e => e.index === 1)) {
+            return decide(entries);
+        }
         const counts = new Map();
         const live = entries.filter(e => {
             if (!counts.has(e.screen)) counts.set(e.screen, this._multiCountAt(e.screen, 0.8));
@@ -849,16 +867,14 @@ class _Power {
         return decide(live);
     }
 
-    // A screen on no distro (or on an old record with no system): ONE rule
-    // at every voltage (owner, 2026-11-12: "we should do it how other
-    // screens do it at 208 and 110"). It packs to 80% of its breaker, the
-    // US continuous rule 110 V and 208 V have always read, at 240, 277 or
-    // 480 V as well, whatever the show's distros are (until now a 240 V
-    // screen in a show of UK/EU distros packed to its breaker). Only the
-    // figures no US system has, 220 and 230 V (380, 400 and 415 V), are
-    // UK/EU and pack to the breaker, unless the show's distros and
+    // The REGION of a screen on no distro (or on an old record with no
+    // system), at every voltage (owner, 2026-11-12: "we should do it how
+    // other screens do it at 208 and 110"): US, whatever the show's
+    // distros are, but for the figures no US system has, 220 and 230 V
+    // (380, 400 and 415 V), which are UK/EU unless the show's distros and
     // services are US (showPowerRegion): then they are typed US figures.
-    // It says the region only; the % a screen packs to is _noDistroPct's.
+    // It says the region only (the connector ratings its circuits are
+    // checked at); the % a screen packs to is _noDistroPct's.
     _usByVoltage(voltage) {
         const v = Number(voltage) || 0;
         if (!(v > 0)) return false;
@@ -867,18 +883,25 @@ class _Power {
         return region === 'us';
     }
 
-    // The % a screen on no distro packs to: 80% where the region is US
-    // (_usByVoltage), else its breaker. A screen an older show keeps
-    // (oldPowerRulesHold) packs as the build that saved it did: 208 V and
-    // under to 80%, above it to the breaker. Its region stays the US one
-    // (_circuitPackRule), so a kept 240 V screen's TRUE1 is still rated
-    // 20 A.
+    // The % a screen on no distro packs to: its full Amperage, at every
+    // voltage and in every region (owner, 2026-12-17: "if I choose 20 amp,
+    // it should be drawn as 20 amp"). Plugged into a distro, the distro
+    // decides (_circuitPackRule): 80% on a standard US distro.
+    // A screen an older show keeps packs as the build that saved it did:
+    // one from before 2026-11-12 (oldPowerRulesHold) 208 V and under to
+    // 80%, above it to the breaker; one from before this rule (its mark's
+    // `at80`, keptNoDistroAt80) to 80% where its region is US (_usByVoltage),
+    // else its breaker. Its region stays the US one (_circuitPackRule), so
+    // a kept 240 V screen's TRUE1 is still rated 20 A.
     _noDistroPct(voltage, layer, us) {
         const v = Number(voltage) || 0;
         if (v > 0 && layer && typeof this.oldPowerRulesHold === 'function' && this.oldPowerRulesHold(layer)) {
             return v < 208.5 ? 0.8 : 1;
         }
-        return us ? 0.8 : 1;
+        if (layer && typeof this.keptNoDistroAt80 === 'function' && this.keptNoDistroAt80(layer)) {
+            return us ? 0.8 : 1;
+        }
+        return 1;
     }
 
     // How many multis `layer` has when its circuits are packed at `pct` of
@@ -1501,9 +1524,13 @@ class _Power {
     // are identity and carry. Writes `layer.powerSocaSplits` (normalized)
     // and drops the naming cache. Returns Map(oldIndex -> { index:
     // newIndex, same: span unchanged }).
-    _resegmentSocaStores(layer, newSplitPoints) {
+    // `count`, when given, is the screen's circuit count as the caller read
+    // it before taking any store apart: a multi lifted off its distro for a
+    // moment (_socaReleaseCircuit puts it back) must not have the screen
+    // read as on no distro, which packs to another count.
+    _resegmentSocaStores(layer, newSplitPoints, count = null) {
         if (!layer) return new Map();
-        const count = this.screenCircuits(layer).length;
+        if (!(Number.isInteger(count) && count >= 0)) count = this.screenCircuits(layer).length;
         const oldSegs = this._socaSegments(layer, count);
         layer.powerSocaSplits = this._socaSplitPoints(
             { powerSocaSplits: newSplitPoints }, count);
@@ -2044,7 +2071,7 @@ class _Power {
             carried[field] = store[idx];
             delete store[idx];
         }
-        this._resegmentSocaStores(layer, points);
+        this._resegmentSocaStores(layer, points, count);
         const idxOf = this._socaIndexByOrdinal(
             this._socaSegments(layer, count));
         const headIdx = o > seg.start ? idxOf[seg.start] : null;
@@ -2153,6 +2180,15 @@ class _Power {
     // (`readsAvg`, circuitReadsAverage), else its max.
     circuitReadAmps(amps, ampsAvg = null, readsAvg = false) {
         return readsAvg && ampsAvg != null ? Number(ampsAvg) || 0 : Number(amps) || 0;
+    }
+
+    // The watts one circuit (a getSocaPlan leg) counts at in a distro's
+    // and a service's load (owner, 2026-12-17): its average where the
+    // circuit reads at average (`readsAvg`, circuitReadsAverage), else its
+    // max. The circuit's own decision, never a second rule.
+    circuitLoadWatts(leg) {
+        if (!leg) return 0;
+        return leg.readsAvg && leg.wattsAvg != null ? Number(leg.wattsAvg) || 0 : Number(leg.watts) || 0;
     }
 
     // One circuit against `limitA`, the amps a circuit carries
@@ -3294,6 +3330,19 @@ class _Power {
     // `neutral` (2026-11-11, app-neutral.js): the power in's neutral, its
     // line-to-neutral circuits' phasor sum with the LED supplies' triplen
     // harmonics added in, or null where it carries none.
+    //
+    // AT AVERAGE (owner, 2026-12-17): a circuit that reads at average
+    // (circuitLoadWatts: a screen planned by average power) counts at its
+    // AVERAGE watts here, so every figure above - the legs, the busiest
+    // leg, the imbalance, the limit and OVER, the neutral, the thru totals
+    // and every service summed off them - reads the load the show really
+    // draws. Any other circuit counts at its max, as always. Where any
+    // circuit in the show reads at average, each record also carries the
+    // same figures with every circuit at max, `max` ({ watts, amps,
+    // balancedAmps, amps3, worstLeg, pct, over, legs, imbalancePct,
+    // neutral, thru }), with `wattsMax` and `ampsMax`, for the hover's
+    // "At max" text and the log. A show with no circuit at average reads
+    // exactly as before, with no `max` at all.
     getDistroLoads() {
         const distros = this.getDistros();
         const mk = (d) => ({
@@ -3305,6 +3354,10 @@ class _Power {
         });
         const buckets = new Map(distros.map(d => [d.id, mk(d)]));
         const unassigned = mk(null);
+        // the same loads with every circuit at max (`max` on each record)
+        const maxBuckets = new Map(distros.map(d => [d.id, mk(d)]));
+        const maxUnassigned = mk(null);
+        let anyAvg = false;
         // One feeds entry per PHYSICAL box: two multis pinned to the same
         // (distro, number) are one soca serving two screens, so the second
         // member folds into the first's row - watts summed, legs combined,
@@ -3326,23 +3379,37 @@ class _Power {
             const circuitV = parseFloat(layer.powerVoltage) || 0;
             for (const s of plan) {
                 const b = buckets.get(assign[s.soca]) || unassigned;
+                const bm = maxBuckets.get(assign[s.soca]) || maxUnassigned;
+                // the multi's watts as its circuits count (circuitLoadWatts):
+                // its own figure untouched where none reads at average
+                const avg = s.legs.some(l => l.readsAvg);
+                const legW = avg ? s.legs.map(l => this.circuitLoadWatts(l)) : null;
+                const sW = avg ? legW.reduce((t, w) => t + w, 0) : s.watts;
+                if (avg) anyAvg = true;
                 const share = this.getSocaShare(layer, s.soca);
                 const row = share && boxRows.get(share.key);
                 if (row) {
                     row.layer += ' + ' + layer.name;
-                    row.watts += s.watts;
+                    if (avg || row.wattsMax != null) {
+                        row.wattsMax = (row.wattsMax != null ? row.wattsMax : row.watts) + s.watts;
+                    }
+                    row.watts += sW;
                     row.legs += s.legs.length;
                 } else {
-                    const fresh = { layer: layer.name, layerId: layer.id, soca: s.soca, name: s.name, watts: s.watts, legs: s.legs.length };
+                    const fresh = { layer: layer.name, layerId: layer.id, soca: s.soca, name: s.name, watts: sW, legs: s.legs.length };
+                    if (avg) fresh.wattsMax = s.watts;
                     if (share) { fresh.shared = true; boxRows.set(share.key, fresh); }
                     b.socas.push(fresh);
+                    bm.socas.push(fresh);
                 }
-                b.watts += s.watts;
-                this._bookLineToNeutral3(b, s.watts, s.spec ? s.spec.volts : circuitV);
-                // A single-hot distro reads its circuits' own amps (audit).
-                const own = b.distro ? this._singleHotAmps(b.distro, s.watts,
-                    s.spec ? s.spec.volts : circuitV) : null;
-                if (own != null) b.ownAmps = (b.ownAmps || 0) + own;
+                const volts = s.spec ? s.spec.volts : circuitV;
+                for (const [bk, w] of [[b, sW], [bm, s.watts]]) {
+                    bk.watts += w;
+                    this._bookLineToNeutral3(bk, w, volts);
+                    // A single-hot distro reads its circuits' own amps (audit).
+                    const own = bk.distro ? this._singleHotAmps(bk.distro, w, volts) : null;
+                    if (own != null) bk.ownAmps = (bk.ownAmps || 0) + own;
+                }
                 // spread this multi's circuits across the legs - per
                 // CIRCUIT, through the one authority (distroCircuitLegs): a
                 // face box answers from its row and the distro, anything
@@ -3357,19 +3424,23 @@ class _Power {
                     for (let li = 0; li < s.legs.length; li++) {
                         const info = this.distroCircuitLegs(d, layer, s, li, pos);
                         if (info.scheme) {
-                            if (b.scheme && b.scheme.lineToLine !== info.scheme.lineToLine) {
-                                b.schemeMixed = true;
+                            for (const bk of [b, bm]) {
+                                if (bk.scheme && bk.scheme.lineToLine !== info.scheme.lineToLine) {
+                                    bk.schemeMixed = true;
+                                }
+                                bk.scheme = info.scheme;
                             }
-                            b.scheme = info.scheme;
                         }
-                        this._bookCircuitOnLegs(b, d, info, s.legs[li].watts,
-                            s.spec ? s.spec.volts : circuitV, triplen);
+                        this._bookCircuitOnLegs(b, d, info, avg ? legW[li] : s.legs[li].watts,
+                            volts, triplen);
+                        this._bookCircuitOnLegs(bm, d, info, s.legs[li].watts, volts, triplen);
                     }
                 }
             }
         }
         // Breakout boxes fed straight off a distro output (app-box-power.js).
         this._boxPowerBookDistros(buckets);
+        if (anyAvg) this._boxPowerBookDistros(maxBuckets);
         const shape = (b) => {
             const d = b.distro;
             const v = d ? d.voltage : 0;
@@ -3460,7 +3531,63 @@ class _Power {
         const out = distros.map(d => shape(buckets.get(d.id)));
         this._distroThruLoads(out, distros);
         if (unassigned.socas.length) out.push(shape(unassigned));
+        if (anyAvg) {
+            const atMax = distros.map(d => shape(maxBuckets.get(d.id)));
+            this._distroThruLoads(atMax, distros);
+            if (maxUnassigned.socas.length) atMax.push(shape(maxUnassigned));
+            out.forEach((L, i) => this._attachLoadMax(L, atMax[i]));
+        }
         return out;
+    }
+
+    // Put the at-max figures `m` (a record of the same shape) on load
+    // record `L` (getDistroLoads, getServiceLoads): `max`, `wattsMax`,
+    // `ampsMax`.
+    _attachLoadMax(L, m) {
+        if (!L || !m) return L;
+        L.max = {
+            watts: m.watts, amps: m.amps, balancedAmps: m.balancedAmps, amps3: m.amps3,
+            worstLeg: m.worstLeg, pct: m.pct, over: m.over, legs: m.legs,
+            imbalancePct: m.imbalancePct, neutral: m.neutral || null, thru: m.thru || null,
+        };
+        L.wattsMax = m.watts;
+        L.ampsMax = m.amps;
+        return L;
+    }
+
+    // A load's figure at max in plain words, for a card's hover (owner,
+    // 2026-12-17: no mark on the card, the max in the hover): "At max:
+    // 450.0 A worst leg X, over its 320 A limit. Screens planned by
+    // average power count at their average." `at` is the distro or the
+    // service, for its legs' names; '' where the load reads the same at
+    // max (nothing on it planned by average). The busiest leg's figure,
+    // or with distros powered thru it, what its power in carries.
+    loadAtMaxText(load, at) {
+        const m = load && load.max;
+        if (!m) return '';
+        const thru = load.thru && m.thru ? m.thru : null;
+        const amps = thru ? thru.amps : m.amps;
+        const now = thru ? load.thru.amps : load.amps;
+        if (!(Math.abs(amps - now) >= 0.05)) return '';
+        const worst = thru ? thru.worstLeg : m.worstLeg;
+        const leg = worst && (thru ? thru.legs : m.legs) && at
+            ? ` worst leg ${this.distroLegLabel(at, worst)}` : '';
+        const limit = Number(load.limitA) || 0;
+        const past = limit > 0 && amps > limit + 1e-9;
+        return `At max: ${amps.toFixed(1)} A${leg}`
+            + (limit > 0 ? `, ${past ? 'over' : 'within'} its ${+limit.toFixed(1)} A limit` : '')
+            + '. Screens planned by average power count at their average.';
+    }
+
+    // The LEGS line's figures at max, for its hover: "At max: X 450 A ·
+    // Y 430 A · Z 440 A." '' where the legs read the same at max.
+    loadLegsAtMaxText(load, at) {
+        const m = load && load.max;
+        if (!m || !m.legs || !load.legs) return '';
+        const names = load.legs.names || ['X', 'Y', 'Z'];
+        if (!names.some(k => Math.abs((m.legs[k] ? m.legs[k].amps : 0) - load.legs[k].amps) >= 0.5)) return '';
+        return `At max: ${names.map(k => `${at ? this.distroLegLabel(at, k) : k} `
+            + `${(m.legs[k] ? m.legs[k].amps : 0).toFixed(0)} A`).join(' · ')}.`;
     }
 
     // A distro bucket's line-to-neutral share of `watts` at circuit volts
@@ -3555,7 +3682,12 @@ class _Power {
     // `number`: the output the box is on, so the breakout boxes fed straight
     // off its circuits count too (app-box-power.js); left out, the
     // members' circuits only (one screen's share of the box).
-    boxFeedLegAmps(distro, members, number = null) {
+    // `atRead`: each circuit at the figure it counts at in the distro's
+    // load (circuitLoadWatts: its average where it reads at average), so
+    // a screen's share of the LEGS line matches the line (the binder's
+    // FACTS). Left out, every circuit at max: the L21-30 feed check, a
+    // cable and its breaker, reads the safe figure.
+    boxFeedLegAmps(distro, members, number = null, atRead = false) {
         const store = {
             legWatts: { X: 0, Y: 0, Z: 0 },
             legPhasor: { X: { re: 0, im: 0 }, Y: { re: 0, im: 0 }, Z: { re: 0, im: 0 } },
@@ -3575,7 +3707,8 @@ class _Power {
                 m.layer, m.s.soca, m.s.legs.length);
             for (let li = 0; li < m.s.legs.length; li++) {
                 const info = this.distroCircuitLegs(distro, m.layer, m.s, li, pos);
-                this._bookCircuitOnLegs(store, distro, info, m.s.legs[li].watts,
+                this._bookCircuitOnLegs(store, distro, info,
+                    atRead ? this.circuitLoadWatts(m.s.legs[li]) : m.s.legs[li].watts,
                     m.s.spec ? m.s.spec.volts : circuitV);
             }
         }
@@ -7635,8 +7768,11 @@ class _Power {
             // of every cut row line up in stacks. Rows that fit are the
             // walk they always were. One cabinet over a circuit is the
             // PANEL WATTS error above.
+            // (the cabinets' lookup built once for the walk, not once a line)
+            let lookup = null;
             const walkOf = (indices) => unclaimed(this._livePanels(this.getOrganizedPanelsForUnits(
-                layer, pattern, isHorizontalFirst, indices, false, plan)));
+                layer, pattern, isHorizontalFirst, indices, false, plan,
+                lookup || (lookup = this._organizedPanelLookup(layer, plan)))));
             // Where a piece's first cabinet sits along its line, counted
             // from the pattern's start side (a right start counts from the
             // right edge, a bottom start from the bottom), so Down can put
@@ -7648,8 +7784,15 @@ class _Power {
                 return (isHorizontalFirst ? startsLeft : startsTop) ? at : -at;
             };
             const units = [];
+            // each line's cabinets in walk order, gathered in one pass
+            const byUnit = new Map();
+            for (const p of visibleOrdered) {
+                const at = isHorizontalFirst ? rowOfPanel(p) : colOfPanel(p);
+                if (!byUnit.has(at)) byUnit.set(at, []);
+                byUnit.get(at).push(p);
+            }
             for (const idx of unitIndices) {
-                const unitPanels = visibleOrdered.filter(p => (isHorizontalFirst ? rowOfPanel(p) === idx : colOfPanel(p) === idx));
+                const unitPanels = byUnit.get(idx) || [];
                 if (unitPanels.length === 0) continue;
                 const unitLoad = unitPanels.reduce((sum, p) => sum + loadOf(p), 0);
                 const unit = { idx, load: unitLoad, pieces: null };
@@ -7964,6 +8107,61 @@ _Power.prototype.calculatePowerAssignments = function (layer) {
         try { this._notePowerPlan(layer.id); } catch (e) { /* the log never breaks a plan */ }
     }
     return result;
+};
+
+// ── one plan a frame (the Power view's speed, 2026-12-19) ─────────────
+//
+// One draw of the Power view asked for the same screen's circuits two
+// dozen times (the multi plan, the jumpers, the 2fer / 3fer pills, the
+// over flags and the circuit names each asked again, and the names ask for
+// every screen on the distro), and every ask walked the whole screen again:
+// on a show of four screens a frame cost more than ten times a Pixel Map
+// frame, and a pan or a wheel zoom, a frame per mouse move, lagged.
+//
+// The renderer opens a plan memo for each pass (canvas.js render,
+// _planMemo): inside it each screen's circuits, multi plan and long
+// jumpers are worked out once and handed back as copies (a caller that
+// sorts or trims its copy changes nobody else's). A pan or a zoom changes
+// no plan, so its passes keep the memo of the last full pass; every other
+// pass starts a new one, and outside a pass there is no memo at all, so
+// an edit, a check or an export always reads the plan as it stands. A pass
+// of the planner itself (_packOverride, the log's _powerPlanLogging) is
+// never answered from the memo.
+_Power.prototype._planMemoCall = function (name, layer, key, compute, copy) {
+    const memo = this._planMemo;
+    if (!memo || !layer || typeof layer !== 'object' || this._packOverride || this._powerPlanLogging) {
+        return compute();
+    }
+    let byLayer = memo.get(name);
+    if (!byLayer) { byLayer = new WeakMap(); memo.set(name, byLayer); }
+    let byKey = byLayer.get(layer);
+    if (!byKey) { byKey = new Map(); byLayer.set(layer, byKey); }
+    if (!byKey.has(key)) byKey.set(key, compute());
+    const value = byKey.get(key);
+    return copy ? copy(value) : value;
+};
+
+const _copyCircuits = (list) => list.map(c => {
+    const out = Object.assign({}, c);
+    if (Array.isArray(c.panels)) out.panels = c.panels.slice();
+    if (Array.isArray(c.layers)) out.layers = c.layers.slice();
+    if (Array.isArray(c.runIds)) out.runIds = c.runIds.slice();
+    if (Array.isArray(c.branches)) out.branches = c.branches.map(b => (Array.isArray(b) ? b.slice() : b));
+    return out;
+});
+const _copySocaPlan = (plans) => plans.map(s => Object.assign({}, s, {
+    legs: Array.isArray(s.legs) ? s.legs.map(l => Object.assign({}, l)) : s.legs,
+}));
+
+const _screenCircuits = _Power.prototype.screenCircuits;
+_Power.prototype.screenCircuits = function (layer) {
+    return this._planMemoCall('screenCircuits', layer, '',
+        () => _screenCircuits.call(this, layer), _copyCircuits);
+};
+const _getSocaPlan = _Power.prototype.getSocaPlan;
+_Power.prototype.getSocaPlan = function (layer) {
+    return this._planMemoCall('getSocaPlan', layer, '',
+        () => _getSocaPlan.call(this, layer), _copySocaPlan);
 };
 
 _Power.prototype._notePowerPlan = function (id) {

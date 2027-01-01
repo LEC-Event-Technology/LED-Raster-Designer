@@ -22,8 +22,8 @@
 //     one cable is the panel input, or both ends where the outlet is
 //     another plug ("CEE 16A → TRUE1"); its length is its own column.
 //   * data: `Cat6` (or `etherCON`, where the box's output is etherCON -
-//     dataCableWord) + length for a loose port cable, `Cat6` with an empty
-//     length and "no length" in Notes for a port with none typed, one
+//     dataCableWord) + length for a loose port cable, no row for a port with
+//     none typed (owner, 2026-12-15), one
 //     `Cat6 Snake` row per snake (qty 1, labeled by the port labels of
 //     its sockets folded - "VX A-1 … A-4" - with "SNAKE A · 6 channel" in
 //     Notes, 2026-10-21 - the type already says Snake, so snakeSizeText
@@ -113,8 +113,10 @@
 //     the earlier "groups are beaches" files keep working; any other group
 //     is a position of its own as before. A group is always ONE position
 //     (2026-10-01): its members all stand on the beach of its first member
-//     that is on one (screenBeachId), and its jumpers are a row per member
-//     under the screen they sit on. Position keys: `beach:<id>`,
+//     that is on one (screenBeachId), and its jumpers of one type and
+//     length are ONE row labeled by the members they sit on (owner,
+//     2026-12-15), never folded with another group's or a loose screen's
+//     on the same beach. Position keys: `beach:<id>`,
 //     the group id, `layer:<id>`. The free-text `location` the ⚙ fields
 //     used to carry is migrated on load into a beach of that name
 //     (app.py _normalize_beaches); pullLocationOf still reads a leftover
@@ -133,7 +135,8 @@
 //     not listed); two boxes at one location merge to qty 2, label "A, B".
 //     One row per distro with a box in use: the type is the distro's
 //     TYPE as typed behind its gear (2026-10-18, "200A 24ch rack";
-//     a preset fills it with its name), "Distro" where it has none - the
+//     a preset fills it with its name), its rating and the word where it
+//     has none ("400 A Distro", owner, 2026-12-15) - the
 //     old "<N> way" from the boxes in use is gone. The label is the
 //     distro's name, at the distro's location, else the position of the
 //     first screen it feeds.
@@ -217,13 +220,20 @@ const PULL_LEGACY_EDISON = /^Edison(?=$| Breakout$| → )/;
 // edit keyed on the old row answers to the new one (pullEditKey).
 const PULL_LEGACY_BAR = /^(Header|Footer) Bar - (?=Single|Double|Triple|Quad|Corner|\d+-way)/;
 
-// A distro's power in printed as "Feeder" / "L21-30 feeder" in the 1.5.4
-// betas and "Feed" / "L21-30 feed" in the 1.6.0 betas; it is "Power in" /
-// "L21-30 power in" now (2026-11-02), and an edit keyed on either old row
-// answers to the new one (pullEditKey). Read against a row's TYPE; the
-// words before " feed" must be a distro input's name, so an "SDI feed"
-// stays what it is.
-const PULL_LEGACY_FEEDER = /^(?:Feed(?:er)?|(.+) feed(?:er)?)$/;
+// A distro with no Type typed printed as "Distro" to 1.7.3; its row says
+// its rating now, "400 A Distro" (pullDistroType), and an edit keyed on the
+// old row answers to the position's one such row - to each of several, as
+// any old row that is two rows now (_pullEditHits).
+const PULL_LEGACY_DISTRO = 'Distro|EA';
+const PULL_RATED_DISTRO = /^\d[\d.]* A Distro\|EA$/;
+
+// A distro's power in with no input picked is "Feeder" (owner, 2026-12-15);
+// it printed as "Feed" in the 1.6.0 betas and "Power in" to 1.7.3. One with
+// an input is "L21-30 power in" (2026-11-02), once "L21-30 feeder" and
+// "L21-30 feed". An edit keyed on an old row answers to the new one
+// (pullEditKey). Read against a row's TYPE; the words before " feed" must
+// be a distro input's name, so an "SDI feed" stays what it is.
+const PULL_LEGACY_FEEDER = /^(?:Feed|Power in|(.+) feed(?:er)?)$/;
 
 // A fiber extension printed by its kind and ends alone until 2026-11-05
 // ("Fan-out · ST to LC duplex"); it says its mode now, so an edit keyed on
@@ -686,10 +696,15 @@ class _PullList {
     }
 
     // The distro on its own gear row, by its TYPE (2026-10-18): what the
-    // user typed behind its gear, or a preset's name, else "Distro".
-    pullDistroType(d) {
+    // user typed behind its gear, or a preset's name, else its rating,
+    // "400 A Distro" (owner, 2026-12-15: "why isnt the distro listed as 400
+    // amp?"), or "Distro" with no rating to say. `blank` reads it as if no
+    // Type were typed: the gear field's placeholder.
+    pullDistroType(d, blank = false) {
         const t = String((d && d.typeName) || '').trim();
-        return t || 'Distro';
+        if (t && !blank) return t;
+        const a = Number(d && d.ratingA);
+        return Number.isFinite(a) && a > 0 ? `${+a.toFixed(1)} A Distro` : 'Distro';
     }
 
     // ---- panels ------------------------------------------------------------
@@ -906,10 +921,10 @@ class _PullList {
 
     // Merge rows sharing (type, length): quantities add, labels and notes
     // union in first-seen order. Output is sorted. With `keepSplit` a row
-    // carrying `split` (a group member's jumpers, one row per member on the
-    // group's pull sheet) merges only with rows of the same split, and keeps
-    // it; without, every row of a type and length folds into one - the
-    // totals, and a screen's own reading. A row carrying `apart` (a snake's,
+    // carrying `split` (a group's jumpers, `group:<id>`) merges only with
+    // rows of the same split, and keeps it: two groups on one beach keep a
+    // row each. Without, every row of a type and length folds into one -
+    // the totals, and a screen's own reading. A row carrying `apart` (a snake's,
     // `snake:<id>`) merges only with its own copies everywhere, totals
     // included: two snakes are never one row, whatever their channels
     // (owner, 2026-10-21).
@@ -973,7 +988,8 @@ class _PullList {
     // never "PD UPSTG 1-3", which is how circuit 3 of multi PD UPSTG 1 is
     // named (QA beta.5, 2026-11-03: a TRUE1 Breakout row read "PD UPSTG
     // 1-3" over TRUE1 rows where "PD UPSTG 1-3" is that circuit).
-    _pullCompressNames(names) {
+    // `all` lists every piece, however long (a hover has the room).
+    _pullCompressNames(names, all = false) {
         const list = (names || []).filter(Boolean).map(String);
         if (!list.length) return '';
         const runsOf = (nums) => {
@@ -1079,7 +1095,7 @@ class _PullList {
         // positions' boxes). Now the form a binder cell folds to, "SR1-2,
         // SR1-5, SR2-3, +6 more" - listed whole where it is short enough.
         const whole = pieces.join(', ');
-        if (pieces.length <= 8 || whole.length <= PULL_LABEL_WHOLE) return whole;
+        if (all || pieces.length <= 8 || whole.length <= PULL_LABEL_WHOLE) return whole;
         const kept = [pieces[0]];
         while (kept.length < pieces.length - 1
                && [...kept, pieces[kept.length]].join(', ').length <= PULL_LABEL_KEPT) kept.push(pieces[kept.length]);
@@ -1160,36 +1176,34 @@ class _PullList {
     }
 
     // The pull rows of the powered breakout boxes (app-box-power.js): one
-    // per box's cable, chain links included - the cable as its type ("TRUE1
-    // Power Jump", "powerCON Power Jump", "TRUE1 → IEC cable"), its length
-    // from the show's cable stock, the box's label, and what it is. Each
-    // carries `_box` ({ box, proc, card }) for the caller to place.
-    pullBoxPowerRows(settings = null) {
+    // per box's cable, chain links included, less a box plugged straight in
+    // (no length typed, the same connector both ends: boxPowerCable's
+    // `direct`; owner, 2026-12-15). A TRUE1 or powerCON cable is the
+    // cable a circuit takes, so it has a circuit cable's type ("TRUE1",
+    // never a tile jumper's name) and folds into that row, the box named in
+    // full in the label: "VX1-1, VX1-6, XD SR A". An adapter keeps a type of
+    // its own ("TRUE1 → IEC cable") and says what it is for. Lengths are
+    // written from the show's cable stock. Each carries `_box`
+    // ({ box, proc, card }) for the caller to place.
+    pullBoxPowerRows() {
         if (typeof this.boxPowerPlacements !== 'function' || !this.project || !this.project.boxPower) return [];
-        const s = settings || this.getPullSheetSettings();
         const out = [];
         for (const p of this.boxPowerPlacements()) {
             if (!this.boxPowerShown(p)) continue;
             for (const e of p.chain) {
                 if (this._pullHiddenOnlyBox(e.box, e.card) || this._pullProcOffPaper(e.proc)) continue;
                 const cable = this.boxPowerCable(e.box.id);
-                if (!cable || !cable.id) continue;
-                const type = cable.id === 'true1' || cable.id === 'powercon'
-                    ? this.pullPowerJumpName(s, cable.id) : `${cable.name} cable`;
+                if (!cable || !cable.id || cable.direct) continue;
+                const plain = cable.id === 'true1' || cable.id === 'powercon';
+                const type = plain ? this.pullPowerConnectorName(cable.name) : `${cable.name} cable`;
                 const len = cable.ft != null ? this.pullCableLength(cable.ft, 'circuit') : null;
-                const chained = e.at.kind === 'chain';
-                const r = { type, length: len ? len.text : '', qty: 1, label: this.pullBoxLabel(e.box),
-                            notes: [chained ? 'daisy chain' : 'breakout box power',
+                const r = { type, length: len ? len.text : '', qty: 1, label: this.boxPowerTitle(e.box),
+                            notes: [plain ? '' : 'breakout box power',
                                     cable.ft != null ? '' : (cable.bad ? 'length unreadable' : 'no length')]
                                 .filter(Boolean).join(' · '),
                             side: 'power' };
                 if (len && len.pieces) r._pieces = len.pieces.slice();
-                // a powerCON cable of several stock pieces is joined by a
-                // powerCON Coupler at each join, as every powerCON cable is
-                // (_pullPowerJoin, _pullExpandPieces)
-                if (cable.id === 'powercon' && r._pieces && r._pieces.length > 1) {
-                    r._join = { type: 'powerCON Coupler', per: 1 };
-                }
+                this._pullPowerJoin(r);
                 Object.defineProperty(r, '_box', { value: e, enumerable: false, configurable: true, writable: true });
                 out.push(r);
             }
@@ -1433,6 +1447,9 @@ class _PullList {
         // tagged with every screen those runs land on, whichever screen's
         // walk said it (_pullScreenList's `on`).
         const saidOnce = new Map();
+        // The data ports left off for want of a typed length, as the walk
+        // skips them (_pullScreenList).
+        const noLength = [];
         const fiberSeen = new Set();      // a box's fiber trunk, said once
         // Where a device's gear row falls back to when the device has no
         // location: the first screen a distro feeds, the first screen
@@ -1506,7 +1523,7 @@ class _PullList {
             for (const layer of base.layers) {
                 const scr = this._pullScreenList(layer, {
                     settings, distroById, boxesSeen, directSeen, breakoutsSeen, twofersSeen, snakesSeen, fiberSeen, hw, saidOnce,
-                    distroFirstLayer, boxFirstLayer, procFirstLayer, rid, boxLabels, boxOverflows,
+                    distroFirstLayer, boxFirstLayer, procFirstLayer, rid, boxLabels, boxOverflows, noLength,
                 });
                 byScreen[layer.id] = scr;
                 // Every row goes where the device that produced it sits;
@@ -1557,7 +1574,7 @@ class _PullList {
         // powered box's cable and each daisy chain link, with its length,
         // where the box is - a box riding a hidden screen's circuit, or
         // one only hidden screens use, is off the list with them.
-        for (const r of this.pullBoxPowerRows(settings)) {
+        for (const r of this.pullBoxPowerRows()) {
             const { box, proc } = r._box;
             delete r._box;
             // where the box's own gear row goes: its location, else the
@@ -1801,7 +1818,10 @@ class _PullList {
                               label: r.label, notes: r.notes, side: r.side || 'power',
                               ...(r.split ? { split: r.split } : {}),
                               ...(r.apart ? { apart: r.apart } : {}) });
-        listed.forEach(p => { p.rows = p.rows.map(strip); });
+        // A group's jumper row keeps, unlisted, the members it covers
+        // (_pullTakeMemberEdits).
+        listed.forEach(p => { p.rows = p.rows.map(r => (r.split
+            ? Object.defineProperty(strip(r), '_members', { value: r._labels.slice() }) : strip(r))); });
         hardware.forEach(h => { h.rows = h.rows.map(strip); });
         // `rowsOn`: the screen's rows unmerged, each with the screens its
         // cable lands on (`on`, layer ids) - what a grouped wall's member
@@ -1827,6 +1847,13 @@ class _PullList {
         };
         // Unlisted, so neither the workbook POST nor a copy carries it.
         Object.defineProperty(out, '_shares', { value: shares });
+        // ...nor the ports left off, each with the position its row would
+        // have been on (pullPortsNoLength).
+        noLength.forEach(p => {
+            const at = String(p.at || '').trim().toLowerCase();
+            p.pos = at ? byName.get(at) || `loc:${at}` : ownKey.get(p.layer.id);
+        });
+        Object.defineProperty(out, '_noLength', { value: noLength });
         return out;
     }
 
@@ -1885,12 +1912,14 @@ class _PullList {
             return r;
         };
         const locationOf = (d) => this.pullLocationOf(d);
-        // A grouped screen's jumpers are said per member: each row under
-        // the screen its jumpers sit on (a link joining two members' cabinets
-        // counted once, on its first cabinet's), one row each on the group's
-        // pull sheet (owner, 2026-10-01: "the jumpers should go on the beach
-        // they are on"). An ungrouped screen's are its own, as before.
-        const grouped = typeof this.groupMembersOf === 'function' && this.groupMembersOf(layer).length > 1;
+        // A grouped screen's jumpers are counted per member, each under the
+        // screen it sits on (a link joining two members' cabinets counted
+        // once, on its first cabinet's), and the group's pull sheet folds
+        // them into one row per type and length (owner, 2026-12-15:
+        // "Grouped screens ... dont need to show data jumps and power jumps
+        // multiple times"). An ungrouped screen's are its own.
+        const members = typeof this.groupMembersOf === 'function' ? this.groupMembersOf(layer) : [];
+        const grouped = members.length > 1;
         const out = {
             name: layer.name || '', rows, boxes: [], gangs: { twofer: 0, threefer: 0 },
             // jumpers: how many were counted per side; jumperLengths: the
@@ -2182,9 +2211,12 @@ class _PullList {
         const jumpRow = (name, { at, ft, n, on: ends, first }) => {
             on = ends;
             const r = row(name, this.pullLengthText(ft), n, grouped ? first.name : layer.name, '', at);
-            if (grouped) r.split = first.name;
+            if (grouped) r.split = `group:${layer.group_id}`;
         };
-        for (const b of powerJumps.values()) jumpRow(this.pullPowerJumpName(settings, b.conn), b);
+        // (in the members' own order, so a row names them as the panel row does)
+        const inOrder = (buckets) => [...buckets.values()]
+            .sort((a, b) => members.indexOf(a.first) - members.indexOf(b.first));
+        for (const b of inOrder(powerJumps)) jumpRow(this.pullPowerJumpName(settings, b.conn), b);
 
         // ---- data: port cables, snakes, extensions, backups, jumpers ----
         side = 'data';
@@ -2197,8 +2229,8 @@ class _PullList {
         // type or "Fiber", its length, the box's title) said once however
         // many ports ride it, and a box without a length has no row (the
         // binder's band says so); then the socket's run - a snake said
-        // once, a loose cable as one `Cat6 50'` row under `label` (a
-        // `Cat6` row with "no length" where none is typed); then, on a
+        // once, a loose cable as one `Cat6 50'` row under `label` (no row
+        // where none is typed); then, on a
         // snaked socket, its EXTENSION as one `Cat6 Extension 25'` row
         // under the same label with "ext · <snake>" in Notes and the
         // `Cat6 Barrel` EA that joins it to the fan-out. Every
@@ -2295,14 +2327,19 @@ class _PullList {
                 return r;
             };
             const cable = this._dataPortCableOn(owner, socket, key);
+            // A socket with a screen on it and no home run typed adds no
+            // row (owner, 2026-12-15: "Blank always means nothing gets
+            // added", replacing the 2026-10-21 "no length" row). It is
+            // noted as left off, by the label and type its row would have
+            // had, for the export's warning (pullLengthWarning).
             if (!cable) {
-                // A socket with a screen on it and no home run typed still
-                // takes a cable: one row in the cable's word, an empty
-                // length and "no length" in Notes, as a multi, a snake or a
-                // TAC with no length reads (owner, 2026-10-21).
                 const rec = (owner.rec.portCables || {})[key || String(socket)];
-                push(row(this.pullDataConnectorWord(this.dataPortConnectorId(owner, rec && rec.connector)),
-                         '', 1, label, 'no length', at));
+                if (ctx.noLength) {
+                    ctx.noLength.push({
+                        label, layer, at, socket: `${owner.kind}:${owner.id}:${key || socket}`,
+                        type: this.pullDataConnectorWord(this.dataPortConnectorId(owner, rec && rec.connector)),
+                    });
+                }
                 return;
             }
             if (cable.kind === 'snake') {
@@ -2406,7 +2443,7 @@ class _PullList {
                      typeof this.backupCableKey === 'function' ? this.backupCableKey(bb) : null);
             }
         }
-        for (const b of dataJumps.values()) jumpRow(settings.dataJumpName, b);
+        for (const b of inOrder(dataJumps)) jumpRow(settings.dataJumpName, b);
         return out;
     }
 
@@ -2433,8 +2470,8 @@ class _PullList {
         return `layer:${id}`;
     }
 
-    // A group member's jumper row (`split`) is keyed with its screen, so an
-    // edit to "Data Jump 2' WALL SL" never lands on WALL SR's; a snake's row
+    // A group's jumper row (`split`) is keyed with its group, so an edit to
+    // it never lands on another group's on the same beach; a snake's row
     // (`apart`) with its snake, so two snakes of one length keep their own.
     pullRowKey(row) {
         return `${row && row.type != null ? row.type : ''}|${row && row.length != null ? row.length : ''}`
@@ -2450,8 +2487,8 @@ class _PullList {
     // "TRUE1 Breakout|EA"; the old shipped jumper name "Tru-1 Power Jump"
     // is the TRUE1 jumper's shipped one), and the Edison adapter's old
     // "Edison → TRUE1 tail|EA" as "Edison → TRUE1 cable|EA", and a distro's
-    // old "Feeder|50'" / "Feed|50'" / "L21-30 feeder|50'" / "L21-30
-    // feed|50'" as its "Power in|50'" / "L21-30 power in|50'" (unless that
+    // old "Power in|50'" / "Feed|50'" / "L21-30 feeder|50'" / "L21-30
+    // feed|50'" as its "Feeder|50'" / "L21-30 power in|50'" (unless that
     // type is a distro Type somebody typed), and a bar's old "Header Bar -
     // Double|EA" as "Header Bar, Double|EA". Every
     // other key is itself. Nothing is rewritten on open - the stored key
@@ -2466,7 +2503,7 @@ class _PullList {
             const m = PULL_LEGACY_FEEDER.exec(type);
             if (m && (!m[1] || this._pullDistroInputNames().has(m[1]))
                     && !this._pullUserTypeNames().has(type.toLowerCase())) {
-                return (m[1] ? `${m[1]} power in` : 'Power in') + (cut < 0 ? '' : text.slice(cut));
+                return (m[1] ? `${m[1]} power in` : 'Feeder') + (cut < 0 ? '' : text.slice(cut));
             }
         }
         // A key whose type is the USER'S TEXT - a distro's Type, a jumper
@@ -2528,6 +2565,8 @@ class _PullList {
     //   * a fiber extension with no mode in it ("Fan-out · ST to LC
     //     duplex|120'") is the position's row of that type with its mode,
     //     single mode or multimode, or both (2026-11-05).
+    //   * "Distro|EA" is the position's "400 A Distro" row, the distro with
+    //     no Type typed named by its rating (2026-12-15).
     // AN OLD ROW THAT IS TWO ROWS NOW (owner, 2026-10-22): "Ether-con|25'"
     // at a position with both a Cat6 and an etherCON 25', "Tru-1 Power
     // Jump|6'" with both a TRUE1 and a powerCON 6' jumper. A HIDE covers
@@ -2646,6 +2685,7 @@ class _PullList {
         const text = String(key == null ? '' : key);
         const cut = text.indexOf('|');
         if (cut < 0) return false;
+        if (text === PULL_LEGACY_DISTRO) return true;
         const type = text.slice(0, cut);
         const parts = text.slice(cut + 1).split('|');
         if (PULL_LEGACY_DATA_TYPES.has(type)) return true;
@@ -2718,6 +2758,10 @@ class _PullList {
         const rest = text.slice(cut);                 // "|25'" or "|6'|WALL-A"
         const length = rest.slice(1).split('|')[0];
         const all = (keys) => keys.filter(k => live.has(k));
+        // (a row that still reads "Distro", no rating or typed so, is itself)
+        if (text === PULL_LEGACY_DISTRO) {
+            return live.has(text) ? [text] : [...live].filter(k => PULL_RATED_DISTRO.test(k));
+        }
         // the data words: Cat6, else etherCON
         let types = null;
         if (PULL_LEGACY_DATA_TYPES.has(type)) {
@@ -2775,6 +2819,55 @@ class _PullList {
         return [];
     }
 
+    // ---- edits on a group member's old jumper row (owner, 2026-12-15) -------
+    //
+    // A group's jumpers were a row per member until 1.7.3, keyed with the
+    // member's name ("Data Jump|4'|WALL SL"); they are one row for the group
+    // now. `held`, one position's stored edits, with those read against the
+    // position's `rows`: an edit on the only member a row covers is that
+    // row's, and a hide on every member it covers hides it. Anything else (a
+    // count on one of two members) cannot say what it means of the whole row,
+    // so it stays as it is, stale. Returns `held` itself where none applies.
+    _pullTakeMemberEdits(held, rows) {
+        const groups = (rows || []).filter(r => r && r._members);
+        if (!groups.length) return held;
+        const old = new Map();          // edit -> { types, length, member }
+        for (const e of held) {
+            const parts = String((e && e.key) || '').split('|');
+            if (parts.length < 3 || /^(?:group|snake):/.test(parts[2])) continue;
+            const types = [this._pullEditType(e.key)];
+            if (this._pullLegacyJumpNames().includes(parts[0])) types.push(this.getPullSheetSettings().powerJumpNamePowercon);
+            old.set(e, { types, length: parts[1], member: parts.slice(2).join('|') });
+        }
+        if (!old.size) return held;
+        let out = held;
+        for (const r of groups) {
+            const key = this.pullRowKey(r);
+            if (held.some(e => e && e.key === key)) continue;
+            const mine = r._members.map(name => [...old.keys()].find(e => {
+                const o = old.get(e);
+                return o.member === name && o.length === r.length && o.types.includes(r.type);
+            }));
+            if (mine.some(e => !e) || (mine.length > 1 && !mine.every(e => e.removed))) continue;
+            const next = mine.length > 1 ? { key, removed: true } : { ...mine[0], key };
+            if (mine[0].lengthNum !== undefined) next.lengthNum = mine[0].lengthNum;
+            out = out.filter(e => !mine.includes(e)).concat(next);
+        }
+        return out;
+    }
+
+    // The same written into one position's store, before an edit of its
+    // rows: the old keys become the group row's own.
+    _pullAdoptMemberEdits(pos, positionKey) {
+        if (!pos || !pos.rows.some(e => e && String(e.key).split('|').length > 2)) return;
+        try {
+            const live = this.buildPullList().positions.find(p => this.pullPositionKey(p) === positionKey);
+            pos.rows = this._pullTakeMemberEdits(pos.rows, live && live.rows);
+        } catch (err) {
+            sendClientLog('pull_edit_rows_failed', { error: String(err) });
+        }
+    }
+
     // The pullRowKey of every row of one position of `list`.
     _pullPositionRowKeys(list, positionKey) {
         const pos = ((list && list.positions) || []).find(p => this.pullPositionKey(p) === positionKey);
@@ -2790,19 +2883,24 @@ class _PullList {
     getPullSheetEdits(list) {
         const stored = (this.project && this.project.pullSheetEdits) || {};
         let engine = list || null;
-        const liveOf = (positionKey) => {
+        const build = () => {
             if (!engine) {
                 try { engine = this.buildPullList(); } catch (err) {
                     sendClientLog('pull_edit_rows_failed', { error: String(err) });
                     engine = { positions: [] };
                 }
             }
-            return this._pullPositionRowKeys(engine, positionKey);
+            return engine;
         };
+        const liveOf = (positionKey) => this._pullPositionRowKeys(build(), positionKey);
         const positions = {};
         for (const [k, v] of Object.entries(stored.positions || {})) {
             if (!v || typeof v !== 'object') continue;
-            const held = Array.isArray(v.rows) ? v.rows : [];
+            let held = Array.isArray(v.rows) ? v.rows : [];
+            if (held.some(r => r && String(r.key).split('|').length > 2)) {
+                const pos = (build().positions || []).find(p => this.pullPositionKey(p) === k);
+                held = this._pullTakeMemberEdits(held, pos && pos.rows);
+            }
             let live = null;
             const keyOf = (raw) => (this._pullEditNeedsRows(raw)
                 ? this._pullResolveEditKey(raw, live || (live = liveOf(k)))
@@ -2980,6 +3078,9 @@ class _PullList {
     applyPullSheetEdits(list) {
         const edits = this.getPullSheetEdits(list);
         const out = { ...list, positions: [], totals: (list.totals || []).slice() };
+        // The ports this sheet leaves off, unlisted (pullPortsNoLength).
+        const missing = { value: this._pullNoLengthOf(list, edits) };
+        Object.defineProperty(out, '_noLength', missing);
         // the totals are by type and length, whatever split a row carries -
         // and by snake, as the engine's are (_pullMergeRows)
         const totalKey = (r) => `${r && r.type != null ? r.type : ''}|${r && r.length != null ? r.length : ''}`
@@ -3029,7 +3130,7 @@ class _PullList {
             }
             out.positions.push({ ...pos, rows: this._pullSortRows(rows) });
         }
-        if (!any) return { ...list, positions: out.positions };
+        if (!any) return Object.defineProperty({ ...list, positions: out.positions }, '_noLength', missing);
         const kept = out.totals.filter(t => !touched.has(totalKey(t)));
         const rebuilt = new Map();
         for (const pos of out.positions) {
@@ -3069,8 +3170,9 @@ class _PullList {
     //     position, which keeps its count). A row counting several
     //     screens' cables (a beach's Multi 100' x 4 from two walls) cannot
     //     say whose cable the change is, so each screen keeps its own
-    //     count and the pull sheet's totals carry the edit. The hardware
-    //     pull lists follow the same rule, per distro or processor.
+    //     count and the pull sheet's totals carry the edit. So does each
+    //     member of a group whose one jumper row covers several of them. The
+    //     hardware pull lists follow the same rule, per distro or processor.
     // The engine's byScreen and hardware are never written: the touched
     // screens and sheets are copies.
     _pullCarryEdits(list, out, carried) {
@@ -3109,12 +3211,14 @@ class _PullList {
         };
         // The same on the unmerged rows that position pulled: taken off the
         // last first, added to the first.
-        const moveRowsOn = (rows, row, posKey, delta) => {
+        const moveRowsOn = (rows, row, posKey, delta, whole = false) => {
             const hits = [];
             rows.forEach((r, i) => {
                 if (same(r, row) && (r.split || '') === (row.split || '') && r._pos === posKey) hits.push(i);
             });
             if (!hits.length) return;
+            // (a count on a group's jumper row cannot say which member's)
+            if (!whole && row.split && new Set(hits.map(i => String((rows[i].on || [])[0]))).size > 1) return;
             if (delta > 0) { rows[hits[0]].qty += delta; return; }
             let left = -delta;
             for (let k = hits.length - 1; k >= 0 && left > 0; k--) {
@@ -3136,7 +3240,7 @@ class _PullList {
                     const s = screen(id);
                     if (!s) continue;
                     moveRows(s.rows, c.row, -q);
-                    moveRowsOn(s.rowsOn, c.row, c.posKey, -q);
+                    moveRowsOn(s.rowsOn, c.row, c.posKey, -q, true);
                 }
                 for (const [hwKey, q] of share.hw) {
                     const h = sheet(hwKey);
@@ -3161,6 +3265,109 @@ class _PullList {
         }
         out.byScreen = byScreen;
         out.hardware = hardware;
+    }
+
+    // ---- the data ports left off for want of a length ------------------------
+    //
+    // A port with a screen on it and no home run typed adds no row (owner,
+    // 2026-12-15), so a forgotten one would go unseen. The export says which
+    // they are, off the same walk that skipped them, and prints nothing. A
+    // port on a snake is the snake's, and a hidden screen's is never walked.
+
+    // The engine's skipped ports less those whose row is hidden on the sheet
+    // (an edit kept from when it was listed: hidden, it would not print with
+    // a length either), each port once however many screens share it.
+    _pullNoLengthOf(list, edits) {
+        const seen = new Set();
+        return ((list && list._noLength) || []).filter(p => {
+            const pe = edits.positions[p.pos];
+            if (pe && pe.rows.some(r => r && r.removed && r.key === `${p.type}|`)) return false;
+            if (seen.has(p.socket)) return false;
+            seen.add(p.socket);
+            return true;
+        });
+    }
+
+    // What buildPullSheet() left off: [{ label, layer, type, ... }], in the
+    // order the sheet runs its positions.
+    pullPortsNoLength(sheet = this.buildPullSheet()) {
+        const ports = (sheet && sheet._noLength) || [];
+        if (ports.length < 2 || typeof this.pullPositionOrder !== 'function') return ports;
+        const rank = new Map(this.pullPositionOrder(sheet)
+            .map((i, n) => [this.pullPositionKey(sheet.positions[i]), n]));
+        const at = (p) => (rank.has(p.pos) ? rank.get(p.pos) : rank.size);
+        return ports.slice().sort((a, b) => at(a) - at(b));
+    }
+
+    // The warning both windows show by their Export button: { count, text,
+    // all, cut }, or null with nothing missing. The ports read as the sheet
+    // labels them, folded as its rows fold; a list too long for a row's
+    // label is cut to its first ones and how many more ports; `all` names
+    // every one, for the hover. Where two ports share a label (two unnamed cards
+    // both have a port 1) each says its screen first.
+    pullLengthWarning(sheet) {
+        const ports = this.pullPortsNoLength(sheet);
+        const count = ports.length;
+        if (!count) return null;
+        const alike = new Set(ports.map(p => p.label)).size < count;
+        const fold = (list) => {
+            if (!alike) return this._pullCompressNames(list.map(p => p.label), true);
+            const by = new Map();
+            list.forEach(p => by.set(p.layer, (by.get(p.layer) || []).concat(p.label)));
+            return [...by].map(([l, labels]) => `${l.name || ''} ${this._pullCompressNames(labels, true)}`.trim()).join(', ');
+        };
+        const all = fold(ports);
+        let names = all;
+        if (all.length > PULL_LABEL_WHOLE) {
+            let kept = 1;
+            for (let k = 1; k < count; k++) {
+                const { length } = fold(ports.slice(0, k));
+                if (length <= PULL_LABEL_KEPT) kept = k;
+                else if (length > PULL_LABEL_WHOLE) break;
+            }
+            names = `${fold(ports.slice(0, kept))}, +${count - kept} more`;
+        }
+        const text = count === 1
+            ? `1 data port has no cable length: ${names}. It is left off the pull sheet.`
+            : `${count} data ports have no cable length: ${names}. They are left off the pull sheet.`;
+        return { count, text, all, cut: names !== all };
+    }
+
+    // The line in the Export window's Pull Sheet section and the one beside
+    // the editor's Export buttons, whichever is open. Called as each opens
+    // and whenever the show changes under it; with no `sheet` in hand the
+    // list is built once at the end of the tick, however many ask.
+    syncPullLengthWarning(sheet = null) {
+        const shown = (id) => {
+            const el = document.getElementById(id);
+            return !!el && el.style.display !== 'none' && el.style.display !== '';
+        };
+        const format = document.getElementById('export-format');
+        const lines = [
+            shown('export-modal') && format && format.value === 'pull-sheet' ? 'export-pull-sheet-no-length' : '',
+            shown('pull-sheet-modal') ? 'pull-sheet-no-length' : '',
+        ].map(id => id && document.getElementById(id)).filter(Boolean);
+        if (!lines.length || !this.project) return;
+        if (!sheet) {
+            if (this._pullLengthWarningDue) return;
+            this._pullLengthWarningDue = true;
+            Promise.resolve().then(() => {
+                this._pullLengthWarningDue = false;
+                try {
+                    this._circuitTailCache = null;
+                    this.syncPullLengthWarning(this.buildPullSheet());
+                } catch (err) {
+                    sendClientLog('pull_length_warning_failed', { error: String(err) });
+                }
+            });
+            return;
+        }
+        const warn = this.pullLengthWarning(sheet);
+        for (const el of lines) {
+            el.textContent = warn ? warn.text : '';
+            el.title = warn && warn.cut ? warn.all : '';
+            el.style.display = warn ? '' : 'none';
+        }
     }
 
     // THE list both papers print: the engine's reading with the user's
@@ -3212,6 +3419,9 @@ class _PullList {
             for (const pos of this.buildPullList().positions || []) {
                 const pk = this.pullPositionKey(pos);
                 for (const r of pos.rows || []) out.add(`${pk}\n${this.pullRowKey(r)}`);
+                // a member's old jumper key is the group row's from here on
+                const held = stored.positions[pk];
+                if (held && Array.isArray(held.rows)) held.rows = this._pullTakeMemberEdits(held.rows, pos.rows);
             }
             return out;
         } catch (err) {
@@ -3334,6 +3544,9 @@ class _PullList {
     setPullSheetRowEdit(positionKey, key, patch, engineRow, action = 'Edit Pull Sheet Row') {
         if (!this.project || !positionKey || !key || !patch) return false;
         const pos = this._pullPositionEdits(positionKey, true);
+        const held = pos.rows;
+        this._pullAdoptMemberEdits(pos, positionKey);
+        const adopted = pos.rows !== held;
         let e = this._pullFindRowEdit(pos, key, positionKey);
         const storedKey = e ? e.key : key;
         const before = JSON.stringify(e ? { ...e, key } : null);
@@ -3360,6 +3573,7 @@ class _PullList {
         const now = after ? this._pullFindRowEdit(after, key, positionKey) : null;
         if (JSON.stringify(now || null) === before) {
             if (now) now.key = storedKey;   // nothing changed: nor does the key
+            if (after && adopted) after.rows = held;
             return false;
         }
         this._commitPullSheetEdit(action);
@@ -3370,6 +3584,7 @@ class _PullList {
     removePullSheetRow(positionKey, key) {
         if (!this.project || !positionKey || !key) return false;
         const pos = this._pullPositionEdits(positionKey, true);
+        this._pullAdoptMemberEdits(pos, positionKey);
         let e = this._pullFindRowEdit(pos, key, positionKey);
         if (e && e.removed) return false;
         if (!e) { e = { key }; pos.rows.push(e); }
@@ -3381,6 +3596,7 @@ class _PullList {
 
     restorePullSheetRow(positionKey, key) {
         const pos = this._pullPositionEdits(positionKey, false);
+        this._pullAdoptMemberEdits(pos, positionKey);
         if (pos && this._pullUnsplitHide(pos, key, positionKey)) {
             this._commitPullSheetEdit('Restore Pull Sheet Row');
             return true;
@@ -3397,6 +3613,7 @@ class _PullList {
     resetPullSheetRow(positionKey, key) {
         const pos = this._pullPositionEdits(positionKey, false);
         if (!pos) return false;
+        this._pullAdoptMemberEdits(pos, positionKey);
         const split = this._pullUnsplitHide(pos, key, positionKey);
         const n = pos.rows.length + (split ? 1 : 0);
         const keyOf = this._pullStoredKeyReader(positionKey);
@@ -3508,6 +3725,12 @@ class _PullList {
             positions: pullList.positions.length,
             rows: pullList.positions.reduce((s, p) => s + p.rows.length, 0),
         });
+        const noLength = this.pullLengthWarning(built);
+        if (noLength) {
+            sendClientLog('export_pull_sheet_no_length', {
+                ports: noLength.count, names: noLength.all,
+            }, { area: 'export', level: 'warn', msg: noLength.text });
+        }
         const response = await fetch('/api/export/pull-sheet', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -3588,6 +3811,7 @@ class _PullList {
         show('export-canvases-section', !isSheet && !isObj);
         show('export-options-section', !isSheet);
         if (isSheet) show('export-views-section', false);
+        this.syncPullLengthWarning();
     }
 }
 

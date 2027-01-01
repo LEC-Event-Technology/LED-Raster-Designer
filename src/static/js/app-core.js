@@ -52,10 +52,53 @@ export const FOLLOWING = { depth: 0 };
 // has found the app gone (`gone`), nothing it sends changes the show: a
 // write is refused here before it leaves, so none can wait to land on
 // whatever server answers next (the app started again holds the truth,
-// never this page's copy). `lost` says a write did not land: one refused
-// here, one that failed on its way, or one still out when the app went.
-// `onTrouble` hears of a request that could not reach the server at all.
-export const SERVER_LINK = { gone: false, lost: false, onTrouble: null };
+// never this page's copy). `onTrouble` hears of a request that could not
+// reach the server at all. `working` counts this page's exports the app
+// still holds.
+//
+// The refused writes are kept (`held`), each with the show it was made on
+// (`show`, the server's routes_project show_token), for the one case in
+// which they may still be sent: the app was never gone, the same run of
+// it answers (_linkResume, 2026-12-16). A new run reloads the page, and
+// they go with it. `failed` says a write failed on its way: whether it
+// landed is not known, so it is never sent again.
+const HELD_MAX = 500;
+export const SERVER_LINK = {
+    gone: false, onTrouble: null, working: 0,
+    held: [], failed: false, show: null,
+    // A write did not land, as far as this page knows: one refused, one
+    // that failed on its way, or one still out when the app went.
+    writeLost() {
+        return this.failed || this.held.length > 0 || LIVE_WRITES.out > 0;
+    },
+    // Sends what was refused, in order, and opens the gate once none is
+    // left. {sent, unsaved}: unsaved when one did not land.
+    async sendHeld() {
+        let sent = 0;
+        let unsaved = this.failed;
+        if (this.held.length) {
+            let show = null;
+            try {
+                const res = await window.fetch('/api/project', { cache: 'no-store' });
+                show = res.ok ? res.headers.get('X-Project-Show') : null;
+            } catch (_) { show = null; }
+            while (this.held.length) {
+                const w = this.held.shift();
+                // another show is open now: its screens have the same ids
+                if (!w.send || (w.show && w.show !== show)) { unsaved = true; continue; }
+                try {
+                    const res = await w.send();
+                    if (res.ok) sent += 1; else unsaved = true;
+                } catch (_) { unsaved = true; }
+            }
+        }
+        this.failed = false;
+        this.gone = false;
+        return { sent, unsaved };
+    },
+};
+// The exports the app works on for this page, and the saving of a file.
+const LONG_WORK = /^\/api\/(export|native-dialog)\//;
 
 (function tagOwnRequests() {
     if (typeof window === 'undefined' || typeof window.fetch !== 'function' || window.fetch.__lrdTagged) return;
@@ -64,6 +107,7 @@ export const SERVER_LINK = { gone: false, lost: false, onTrouble: null };
         let write = false;
         let send = false;   // anything but a read or the page's log
         let ours = false;   // one of the app's own routes
+        let long = false;   // an export, or its file being saved
         try {
             const url = typeof input === 'string' ? input : (input instanceof URL ? input.href : null);
             if (url !== null) {
@@ -77,6 +121,7 @@ export const SERVER_LINK = { gone: false, lost: false, onTrouble: null };
                     write = method !== 'GET' && method !== 'HEAD'
                         && SHOW_WRITE.test(at.pathname) && !NOT_SHOW_WRITES.has(at.pathname);
                     send = method !== 'GET' && method !== 'HEAD' && at.pathname !== '/api/log';
+                    long = LONG_WORK.test(at.pathname);
                 }
             }
         } catch (_) { /* sent as it was */ }
@@ -86,15 +131,20 @@ export const SERVER_LINK = { gone: false, lost: false, onTrouble: null };
             return Promise.reject(new TypeError(`A page following another page's change does not write (${path})`));
         }
         if (send && SERVER_LINK.gone) {
-            SERVER_LINK.lost = true;
+            holdRefused(this, input, init);
             return Promise.reject(new TypeError('LED Raster Designer is not running'));
         }
         const raw = native.call(this, input, init);
+        if (long) {
+            const over = () => { SERVER_LINK.working = Math.max(0, SERVER_LINK.working - 1); };
+            SERVER_LINK.working += 1;
+            raw.then(over, over);
+        }
         // A request that never reached the server (not one it answered
         // with an error) has the page check whether the app is still up.
         const sent = raw.catch((err) => {
             if (ours && err && err.name !== 'AbortError') {
-                if (send) SERVER_LINK.lost = true;
+                if (send) SERVER_LINK.failed = true;
                 if (typeof SERVER_LINK.onTrouble === 'function') {
                     try { SERVER_LINK.onTrouble(); } catch (_) { /* checked anyway */ }
                 }
@@ -122,6 +172,22 @@ export const SERVER_LINK = { gone: false, lost: false, onTrouble: null };
             return res;
         }, (err) => { landed(); throw err; });
     };
+    // A request refused while the app seems gone (SERVER_LINK.held). What
+    // changes the show or the Preferences can be sent later as it stands;
+    // anything else (an export, a file dialog) is only counted as lost.
+    function holdRefused(self, input, init) {
+        const path = pathOf(input);
+        if (path === '/api/port-assignments/resolve' || path === '/api/port-assignments/link-check') return;
+        const later = SHOW_WRITE.test(path || '') || path === '/api/preferences';
+        const room = SERVER_LINK.held.length < HELD_MAX;
+        const body = init && init.body;
+        // (the Preferences are no show's)
+        const show = path === '/api/preferences' ? null : SERVER_LINK.show;
+        const send = later && room && (show || path === '/api/preferences') && (body === undefined || body === null || typeof body === 'string')
+            ? () => native.call(self, input, init) : null;
+        if (!send && SERVER_LINK.held.length && !SERVER_LINK.held[SERVER_LINK.held.length - 1].send) return;
+        SERVER_LINK.held.push({ show, send });
+    }
     function pathOf(input) {
         try { return new URL(typeof input === 'string' ? input : input.href, window.location.href).pathname; } catch (_) { return null; }
     }
@@ -401,7 +467,7 @@ export class LEDRasterApp {
             // canvas kept a mid-fold size. The fold's own end measures again.
             sidebar.addEventListener('transitionend', (e) => {
                 if (e.target === sidebar && (e.propertyName === 'width' || e.propertyName === 'height')) {
-                    this.remeasureCanvas();
+                    this.remeasureCanvas({ ifResized: true });
                 }
             });
             window.addEventListener('resize', positionToggle);
@@ -711,16 +777,45 @@ export class LEDRasterApp {
      * panel that changed width without the window changing leaves the canvas
      * painting at its old pixel size, with a black strip where the panel used
      * to be. Cheap enough to call on every frame of a drag.
+     *
+     * With { ifResized: true } (the settles after a layout change) the wall
+     * is redrawn only when the size really changed, and not while a panel's
+     * fold is still running: a fold is about 180 ms, a redraw of a big wall
+     * up to 70, so a redraw per frame of the fold dropped its frames and
+     * drew sizes that were gone a moment later. The canvas is measured once
+     * the fold has ended instead (one redraw, where there were four).
      */
-    remeasureCanvas() {
+    remeasureCanvas(opts) {
         (this._sidebarPositioners || []).forEach(fn => {
             try { fn(); } catch (_) { /* a panel may not be in the DOM */ }
         });
         const renderer = window.canvasRenderer;
         if (!renderer) return;
+        const onlyIfResized = !!(opts && opts.ifResized === true);
+        if (onlyIfResized && this._waitForPanelFolds()) return;
         // setupCanvas() renders as its last step, so this is one paint.
-        if (renderer.setupCanvas) renderer.setupCanvas();
+        if (renderer.setupCanvas) renderer.setupCanvas(onlyIfResized ? { ifResized: true } : undefined);
         else if (renderer.render) renderer.render();
+    }
+
+    // True when a panel's width or height is still moving (a fold under
+    // way): the canvas is measured again once every such move has ended,
+    // canceled or finished (one wait, however many settles ask).
+    _waitForPanelFolds() {
+        if (typeof document.getAnimations !== 'function' || typeof CSSTransition !== 'function') return false;
+        const moving = document.getAnimations().filter(a => a instanceof CSSTransition
+            && (a.transitionProperty === 'width' || a.transitionProperty === 'height')
+            && a.playState === 'running'
+            && a.effect && a.effect.target && a.effect.target.matches
+            && a.effect.target.matches('.lrd-panel, #left-sidebar, #right-sidebar'));
+        if (!moving.length) return false;
+        if (!this._panelFoldWait) {
+            this._panelFoldWait = Promise.allSettled(moving.map(a => a.finished)).then(() => {
+                this._panelFoldWait = null;
+                this.remeasureCanvas({ ifResized: true });
+            });
+        }
+        return true;
     }
 
     /**
@@ -734,7 +829,7 @@ export class LEDRasterApp {
      * the transition and calls remeasureCanvas() directly instead.
      */
     settleLayout() {
-        const settle = () => this.remeasureCanvas();
+        const settle = () => this.remeasureCanvas({ ifResized: true });
         requestAnimationFrame(settle);
         setTimeout(settle, 60);
         setTimeout(settle, 220);
@@ -912,6 +1007,17 @@ export class LEDRasterApp {
                 }
                 return;
             }
+            // A write of this page's own still on its way: this copy does
+            // not hold it yet, and taken in it would also drop the saves
+            // queued behind it (_putLayer, a show that was replaced). The
+            // show is read again once they have landed. A page that was
+            // busy for long meets this: what was clicked meanwhile and the
+            // socket's reconnect come due together (2026-12-16).
+            if (this._initialLoadComplete && (LIVE_WRITES.out > 0 || this._restorePutPending)) {
+                this._resyncWanted = true;
+                sendClientLog('socket_project_data_waits_for_own', { out: LIVE_WRITES.out });
+                return;
+            }
             sendClientLog('socket_project_data', { layers: data.layers ? data.layers.length : 0 });
             
             // Preserve client-side properties when server sends project data
@@ -990,10 +1096,17 @@ export class LEDRasterApp {
         this.socket.on('project_updated', (data) => {
             const mark = data && data._replace;
             if (!mark) return;
+            if (mark.show) SERVER_LINK.show = mark.show;
             delete data._replace;
             if (typeof data._rev === 'number') mark.rev = data._rev;
             delete data._rev;
             this._onProjectReplaced(data, mark);
+        });
+        // Which show is open (routes_project show_token), after a connect's
+        // project_data: a write refused while the app seemed gone is sent
+        // later only to the show it was made on (SERVER_LINK.held).
+        this.socket.on('project_show', (data) => {
+            if (data && data.show) SERVER_LINK.show = data.show;
         });
         // Which page's guide holds the show (routes_project guide_page):
         // while it is another page's, this one changes nothing on it.
@@ -1742,6 +1855,7 @@ export class LEDRasterApp {
             showDataFlowPortLoad: layer.showDataFlowPortLoad,
             showPowerCircuitInfo: layer.showPowerCircuitInfo,
             showPowerNferTags: layer.showPowerNferTags,
+            showPowerCircuitAmps: layer.showPowerCircuitAmps,
             showPowerCableTags: layer.showPowerCableTags,
             showDataCableTags: layer.showDataCableTags,
             powerVoltage: layer.powerVoltage,
@@ -3089,6 +3203,11 @@ export class LEDRasterApp {
     }
     
     updateUI() {
+        // The tray rebuilds this refresh asks for, and those of whatever its
+        // caller does next in the same breath (a save's answer refreshes the
+        // Power figures again), are let go when only display settings
+        // changed since the tray was drawn (app-naming _rebuildAfterGesture).
+        if (typeof this._gateRebuildsThisTask === 'function') this._gateRebuildsThisTask();
 
         const projectNameEl = document.getElementById('project-name');
         projectNameEl.value = this.project.name;
@@ -3159,6 +3278,8 @@ export class LEDRasterApp {
         // Info's fill and the panel's own clicks redrew it, so a save that
         // came back with other colors left the old pair pressed.
         if (typeof this.renderQuickPalettes === 'function') this.renderQuickPalettes();
+        // The ports with no cable length, while a window that says so is up.
+        if (typeof this.syncPullLengthWarning === 'function') this.syncPullLengthWarning();
 
         if (window.canvasRenderer) {
             if (window.canvasRenderer.viewMode === 'data-flow' && this.currentLayer) {
@@ -3170,7 +3291,10 @@ export class LEDRasterApp {
                 this.updatePowerLabelEditor();
                 this.updateCustomPowerUI();
             }
-            window.canvasRenderer.render();
+            // Drawn by the caller's own render() if one follows in the same
+            // breath (a save's answer redraws right after), else before this
+            // task ends: one redraw, never a frame late (canvas.js).
+            window.canvasRenderer.requestRender();
         }
     }
     

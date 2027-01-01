@@ -497,20 +497,20 @@ def test_positions_are_the_groups_and_the_rows_read_in_the_sheets_vocabulary(pag
     # row 3 (3 beside) - 9 horizontal and 1 vertical per wall: WALL-A
     # 9 x 1' + 1 x 2', WALL-B 10 x 6'. Each length is its own row.
     # The distro itself is on the sheet (2026-09-07): two boxes in use on
-    # SR is a "Distro" (no Type typed), pulled where SR sits - no location typed, so with
+    # SR is a "400 A Distro" (no Type typed: its rating, 2026-12-15), pulled where SR sits - no location typed, so with
     # the first screen it feeds. Its feeder beside it (2026-10-21): no
-    # input picked, so "Feed", and no length typed. The walls name no
+    # input picked, so "Feeder", and no length typed. The walls name no
     # panel, so they have no panel row (owner, 2026-11-05).
     assert sr == [
+        ('400 A Distro', 'EA', 1, 'SR', ''),
         ('Cat6 Snake', "100'", 1, 'SR-1, SR-2', 'SNAKE A · 2 channel'),
         ('Data Jump', "1'", 9, 'WALL-A', ''),
         ('Data Jump', "2'", 2, 'WALL-A', ''),
         ('Data Jump', "6'", 11, 'WALL-B', ''),
-        ('Distro', 'EA', 1, 'SR', ''),
+        ('Feeder', '', 1, 'SR', 'no length'),
         ('H9', 'EA', 1, '', ''),
         ('Multi', "100'", 1, 'SR2', ''),
         ('Multi', "125'", 1, 'SR1', ''),
-        ('Power in', '', 1, 'SR', 'no length'),
         ('TRUE1', "6'", 1, 'SR2-1', ''),
         ('TRUE1', "10'", 2, 'SR1-1, SR1-2', ''),
         ('TRUE1 Breakout', 'EA', 2, 'SR1, SR2', ''),
@@ -550,7 +550,7 @@ def test_positions_are_the_groups_and_the_rows_read_in_the_sheets_vocabulary(pag
     assert totals[('Multi', "125'")] == 1 and totals[('Multi', "100'")] == 1
     assert totals[('TRUE1 Breakout', 'EA')] == 2 and totals[('TRUE1 2fer', 'EA')] == 1
     assert totals[('Edison 5-15 → TRUE1 cable', 'EA')] == 2
-    assert totals[('Distro', 'EA')] == 1 and totals[('Power in', '')] == 1
+    assert totals[('400 A Distro', 'EA')] == 1 and totals[('Feeder', '')] == 1
     assert totals[('H9', 'EA')] == 1
     assert len(out['totals']) == 20
     # EA sorts after every length; types are A-Z
@@ -590,9 +590,9 @@ def test_the_per_screen_readings_the_packet_will_print(page):
     # hardware: the distro's boxes, the processor's cable
     kinds = {(h['kind'], h['name']): _rows(h['rows']) for h in out['hardware']}
     assert kinds[('distro', 'SR')] == [
-        ('Distro', 'EA', 1, 'SR', ''),
+        ('400 A Distro', 'EA', 1, 'SR', ''),
+        ('Feeder', '', 1, 'SR', 'no length'),
         ('Multi', "100'", 1, 'SR2', ''), ('Multi', "125'", 1, 'SR1', ''),
-        ('Power in', '', 1, 'SR', 'no length'),
         ('TRUE1 Breakout', 'EA', 2, 'SR1, SR2', '')]
     proc_rows = next(v for (k, n), v in kinds.items() if k == 'processor')
     assert proc_rows == [('Cat6', "50'", 1, ids['centerPortLabel'], ''),
@@ -959,9 +959,9 @@ def test_a_boxs_fiber_is_one_row_and_the_workbook_writes_it(page):
     # its name, at the position of the first screen it delivers (no
     # location typed).
     # CENTER's socket rides the box now, and the box has no home run typed
-    # for it: one row with "no length" (2026-10-21), never nothing - in
-    # etherCON, the CVT4K-S's own output, as its snake now reads.
-    no_len = ['CENTER', [['etherCON', '', 1, ids['centerPortLabel'], 'no length']]]
+    # for it: no row (owner, 2026-12-15, replacing the 2026-10-21 "no
+    # length" row).
+    no_len = ['CENTER', []]
     assert out['typed'] == [['SR Beach', [['12 Tac Fiber', "250'", 1, 'CVT4K-S SR', ''],
                                           ['CVT4K-S', 'EA', 1, 'SR', ''],
                                           ['etherCON Snake', "100'", 1, 'SR-1, SR-2', 'SNAKE A · 2 channel'],
@@ -971,7 +971,6 @@ def test_a_boxs_fiber_is_one_row_and_the_workbook_writes_it(page):
     assert out['boxes'] == [['CVT4K-S SR'], ['CVT4K-S SR'], ['CVT4K-S SR']]
     assert out['hardware'] == [[['12 Tac Fiber', "250'", 1, 'CVT4K-S SR'],
                                 ['CVT4K-S', 'EA', 1, 'SR'],
-                                ['etherCON', '', 1, ids['centerPortLabel']],
                                 ['etherCON Snake', "100'", 1, 'SR-1, SR-2'],
                                 ['H9', 'EA', 1, '']]]
     assert out['status'] == 200
@@ -991,9 +990,9 @@ def test_a_boxs_fiber_is_one_row_and_the_workbook_writes_it(page):
                                no_len]
     # the box gone, CENTER's own cable reads again - and the snake that
     # followed the sockets onto the box went with the box, so the walls'
-    # sockets read as home runs nobody typed
+    # sockets have no home run typed and no row
     assert out['after'] == [
-        ['SR Beach', [['Cat6', '', 2, 'SR-1, SR-2', 'no length'], ['H9', 'EA', 1, '', '']]],
+        ['SR Beach', [['H9', 'EA', 1, '', '']]],
         ['CENTER', [['Cat6', "50'", 1, ids['centerPortLabel'], '']]],
     ], out['after']
 
@@ -1152,16 +1151,15 @@ def test_export_saves_the_workbook_through_the_picker_path(page):
     # (release QA, 2026-12-03; alphabetical here: CENTER, then the wall
     # of WALL-A and WALL-B)
     assert [ws.cell(5, c).value for c in pull_sheet.BLOCK_COLS[:3]] == ['CENTER', 'SR Beach', 'POSITION 3']
-    # SR Beach's block: the renamed jumper heads it - one row per length -
-    # then the walls' home runs nobody typed (Cat6, "no length"), and the
-    # distro's own row, named by its Type ("Distro" with none), sorts after
+    # SR Beach's block: the distro heads it, named by its Type or with none
+    # by its rating (owner, 2026-12-15), then the renamed jumper, one row per
+    # length; the walls' home runs nobody typed have no row
     sr = pull_sheet.BLOCK_COLS[1] - 1
-    assert [[ws.cell(r, sr + c).value for c in range(1, 6)] for r in (7, 8, 9)] == [
+    assert [[ws.cell(r, sr + c).value for c in range(1, 6)] for r in (8, 9, 10)] == [
         ['Absen Long Data Jump', "1'", 9, 'WALL-A', None],
         ['Absen Long Data Jump', "2'", 2, 'WALL-A', None],
         ['Absen Long Data Jump', "6'", 11, 'WALL-B', None]]
-    assert [ws.cell(10, sr + c).value for c in (1, 2, 5)] == ['Cat6', None, 'no length']
-    assert [ws.cell(11, sr + c).value for c in range(1, 6)] == ['Distro', 'EA', 1, 'SR', None]
+    assert [ws.cell(7, sr + c).value for c in range(1, 6)] == ['400 A Distro', 'EA', 1, 'SR', None]
     assert ws['E2'].value is not None and ws['E3'].value == '1.0'
     gear_types = [wb['GEAR LIST'].cell(r, 1).value for r in range(4, 100) if wb['GEAR LIST'].cell(r, 1).value]
     assert 'TRUE1 2fer' in gear_types and 'TRUE1 Jumper' in gear_types
@@ -1314,15 +1312,15 @@ def test_smoke_live_show_b(page):
     # screen order, plus what the position alone carries: no panel row, as
     # this save names no panel on its walls (a size is never guessed into a
     # model name, 2026-11-05), five boxes in use on SR (SR1-SR4 on the MAIN, SR5 on the
-    # Return), its gear row a "Distro", listed once, with its Power in (no
+    # Return), its gear row a "400 A Distro", listed once, with its Feeder (no
     # length typed in this save); both CVTs by the names their ⚙ carry. A
     # plain home run and an extension of one length are two rows - two
     # different cables - so SL's 100' loose run on SL A-5 is an etherCON
     # row of its own beside SL B-4's 100' extension.
     assert by['SR'] == [
+        ('400 A Distro', 'EA', 1, 'SR', ''),
         ('CVT4K-S', 'EA', 2, 'SR A, SR B', ''),
         ('Data Jump', "6'", 369, 'SR - MAIN, SR - Return', ''),
-        ('Distro', 'EA', 1, 'SR', ''),
         ('etherCON', "50'", 1, 'SR B-5', ''),
         ('etherCON', "100'", 1, 'SR A-5', ''),
         ('etherCON Barrel', 'EA', 6, 'SR A-1, SR A-3, SR A-4, SR B-1, SR B-3, SR B-4', ''),
@@ -1331,10 +1329,10 @@ def test_smoke_live_show_b(page):
         ('etherCON Extension', "75'", 1, 'SR B-4', 'ext · SR B'),
         ('etherCON Snake', "100'", 1, 'SR B-1 … B-4', 'SR B · 4 channel'),
         ('etherCON Snake', "150'", 1, 'SR A-1 … A-4', 'SR A · 4 channel'),
+        ('Feeder', '', 1, 'SR', 'no length'),
         ('H9', 'EA', 1, '', ''),
         ('Multi', "100'", 2, 'SR2, SR4', ''),
         ('Multi', "125'", 3, 'SR1, SR3, SR5', ''),
-        ('Power in', '', 1, 'SR', 'no length'),
         ('TRUE1', "6'", 9, 'SR1-2, SR1-5, SR2-3, SR2-6, SR3-2, SR3-5, SR4-2, SR4-6, SR5-3', ''),
         ('TRUE1', "10'", 8, 'SR1-1, SR1-6, SR2-2, SR3-1, SR3-6, SR4-1, SR5-2, SR5-5', ''),
         ('TRUE1', "25'", 2, 'SR5-1, SR5-6', ''),
@@ -1343,9 +1341,9 @@ def test_smoke_live_show_b(page):
         ('TRUE1 Power Jump', "6'", 341, 'SR - MAIN, SR - Return', ''),
     ]
     assert by['SL'] == [
+        ('400 A Distro', 'EA', 1, 'SL', ''),
         ('CVT4K-S', 'EA', 2, 'SL A, SL B', ''),
         ('Data Jump', "6'", 369, 'SL - MAIN, SL - Return', ''),
-        ('Distro', 'EA', 1, 'SL', ''),
         ('etherCON', "50'", 1, 'SL B-5', ''),
         ('etherCON', "100'", 1, 'SL A-5', ''),
         ('etherCON Barrel', 'EA', 6, 'SL A-1, SL A-3, SL A-4, SL B-1, SL B-3, SL B-4', ''),
@@ -1354,9 +1352,9 @@ def test_smoke_live_show_b(page):
         ('etherCON Extension', "100'", 1, 'SL B-4', 'ext · SL B'),
         ('etherCON Snake', "100'", 1, 'SL A-1 … A-4', 'SL A · 4 channel'),
         ('etherCON Snake', "150'", 1, 'SL B-1 … B-4', 'SL B · 4 channel'),
+        ('Feeder', '', 1, 'SL', 'no length'),
         ('Multi', "100'", 2, 'SL2, SL4', ''),
         ('Multi', "125'", 3, 'SL1, SL3, SL5', ''),
-        ('Power in', '', 1, 'SL', 'no length'),
         ('TRUE1', "6'", 9, 'SL1-2, SL1-5, SL2-3, SL2-6, SL3-2, SL3-5, SL4-2, SL4-6, SL5-3', ''),
         ('TRUE1', "10'", 8, 'SL1-1, SL1-6, SL2-2, SL3-1, SL3-6, SL4-1, SL5-2, SL5-5', ''),
         ('TRUE1', "25'", 2, 'SL5-1, SL5-6', ''),
@@ -1369,9 +1367,9 @@ def test_smoke_live_show_b(page):
     # too long to read whole is its first pieces and how many more (QA
     # 1.7.0: "SR A-1 … SL B-4 (12)" read as a run across two positions)
     assert _rows(out['totals']) == [
+        ('400 A Distro', 'EA', 2, 'SR, SL', ''),
         ('CVT4K-S', 'EA', 4, 'SR A, SR B, SL A, SL B', ''),
         ('Data Jump', "6'", 738, 'SR - MAIN, SR - Return, SL - MAIN, SL - Return', ''),
-        ('Distro', 'EA', 2, 'SR, SL', ''),
         ('etherCON', "50'", 2, 'SR B-5, SL B-5', ''),
         ('etherCON', "100'", 2, 'SR A-5, SL A-5', ''),
         ('etherCON Barrel', 'EA', 12, 'SR A-1, SR A-3, SR A-4, SR B-1, SR B-3, SR B-4, +6 more', ''),
@@ -1383,10 +1381,10 @@ def test_smoke_live_show_b(page):
         ('etherCON Snake', "100'", 1, 'SL A-1 … A-4', 'SL A · 4 channel'),
         ('etherCON Snake', "150'", 1, 'SR A-1 … A-4', 'SR A · 4 channel'),
         ('etherCON Snake', "150'", 1, 'SL B-1 … B-4', 'SL B · 4 channel'),
+        ('Feeder', '', 2, 'SR, SL', 'no length'),
         ('H9', 'EA', 1, '', ''),
         ('Multi', "100'", 4, 'SR2, SR4, SL2, SL4', ''),
         ('Multi', "125'", 6, 'SR1, SR3, SR5, SL1, SL3, SL5', ''),
-        ('Power in', '', 2, 'SR, SL', 'no length'),
         ('TRUE1', "6'", 18, 'SR1-2, SR1-5, SR2-3, SR2-6, SR3-2, SR3-5, SR4-2, +11 more', ''),
         ('TRUE1', "10'", 16, 'SR1-1, SR1-6, SR2-2, SR3-1, SR3-6, SR4-1, SR5-2, +9 more', ''),
         ('TRUE1', "25'", 4, 'SR5-1, SR5-6, SL5-1, SL5-6', ''),

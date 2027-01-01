@@ -65,6 +65,7 @@
 // pattern this follows. mouseup is bound on the document for the same reason
 // canvas.js binds its own on window: a drag routinely ends over a sidebar.
 import { LEDRasterApp } from './app-core.js';
+import { DEFAULT_BREAKER } from './app-distro-systems.js';
 import { sendClientLog, isTypingTarget, escapeCovered } from './helpers.js';
 
 class _HardwareDock {
@@ -448,11 +449,39 @@ class _HardwareDock {
 
     // ── drawing ───────────────────────────────────────────────────────────
 
+    // True when the tray as last drawn is what it would draw now: the same
+    // view, no change waiting for its undo step, and every step taken since
+    // the draw changed only canvas display settings - a label, a tag, a
+    // border (app-history _stepOnlyChangedDisplay). The rebuilds updateUI
+    // asks for are let go on it (app-naming _rebuildAfterGesture).
+    _dockShowsCurrentSteps() {
+        const at = this._dockDrawnAt;
+        const mode = window.canvasRenderer ? window.canvasRenderer.viewMode : '';
+        if (!at || !at.step || at.mode !== mode || !Array.isArray(this.history)) return false;
+        if (this._saveStateTimer || (this._numberHold && this._numberHold.action)) return false;
+        const from = this.history.indexOf(at.step);
+        if (from < 0 || from >= this.historyIndex) return false;
+        for (let i = from + 1; i <= this.historyIndex; i++) {
+            if (!this._stepOnlyChangedDisplay(i)) return false;
+        }
+        return true;
+    }
+
     renderHardwareDock() {
+        // A rebuild asked for after a gesture whose tray has been drawn since
+        // (app-naming _rebuildAfterGesture): what it would draw is on screen.
+        if (this._dockRenderCurrent) return;
         const dock = document.getElementById('hardware-dock');
         const body = document.getElementById('hardware-dock-body');
         if (!dock || !body) return;
         const mode = window.canvasRenderer ? window.canvasRenderer.viewMode : '';
+        // What this draw shows: the view and the undo step in force
+        // (_dockShowsCurrentSteps).
+        this._dockDraws = (this._dockDraws || 0) + 1;
+        this._dockDrawnAt = {
+            mode,
+            step: Array.isArray(this.history) ? (this.history[this.historyIndex] || null) : null,
+        };
         // The port chips carry per-port editors now, so a field mid-edit
         // rides the wipe by its data-lrd-field key - the same guard every
         // panel rebuild takes before its own innerHTML wipe.
@@ -650,6 +679,7 @@ class _HardwareDock {
             const msg = document.createElement('span');
             msg.className = 'hw-dock-issue-msg';
             msg.textContent = w.text;
+            if (w.title) row.title = w.title;
             row.appendChild(msg);
             if (w.offer) {
                 const btn = document.createElement('button');
@@ -3267,13 +3297,18 @@ class _HardwareDock {
                 + `${leg ? `,${leg}` : ''} ${amps.toFixed(1)} A / `
                 + `${+load.limitA.toFixed(1)} A`
                 + (note ? ` (${note}, continuous)` : ` (${Math.round(pct)}%)`);
+            // screens planned by average count at their average (owner,
+            // 2026-12-17): the figure at max in the row's hover
+            const maxText = typeof this.loadAtMaxText === 'function' ? this.loadAtMaxText(load, d) : '';
             if (load.overloadAccepted) {
                 this._dockPowerWarnings.push({
                     mild: true, text: `${fig}: over, accepted`,
+                    ...(maxText ? { title: maxText } : {}),
                 });
             } else {
                 this._dockPowerWarnings.push({
                     text: `${fig}: OVER`,
+                    ...(maxText ? { title: maxText } : {}),
                     offer: {
                         label: 'Accept overload',
                         title: `Accept ${this.distroLabel(d)}'s overload: the error turns `
@@ -3389,6 +3424,10 @@ class _HardwareDock {
         // sidebar's folded-glance bars generalized to an always-on line.
         const legs = this._dockDistroLegsLine(load);
         if (legs) {
+            // the legs at max, where screens planned by average count at
+            // their average (owner, 2026-12-17)
+            const atMax = typeof this.loadLegsAtMaxText === 'function' ? this.loadLegsAtMaxText(load, d) : '';
+            if (atMax) legs.title += ` ${atMax}`;
             // the power in's neutral rides at the end of the line
             const n = this._dockNeutralChip(d, load);
             if (n) legs.appendChild(n);
@@ -3500,9 +3539,9 @@ class _HardwareDock {
             const fed = typeof this.boxPowerOnOutput === 'function' ? this.boxPowerOnOutput(d, box.number) : [];
             if (holders.length || fed.length) used += 1;
             amps += holders.reduce((t, h) => t + (h.amps || 0), 0) + fed.reduce((t, f) => t + f.amps, 0);
-            return { box, holders };
+            return { box, holders, fed };
         });
-        if (this._dockDistroListParts && perBox.some(x => x.holders.length)) {
+        if (this._dockDistroListParts && used) {
             this._dockDistroListParts.push({
                 kind: 'direct', rowId: info.row.id, perBox,
                 heading: `${type.name} × ${info.row.count}`,
@@ -3657,7 +3696,11 @@ class _HardwareDock {
                 + (note ? `, ${note}: a show load is continuous, and a standard main `
                     + 'carries 80% of its rating continuously. Check Main 100% rated '
                     + 'behind the ⚙ if it is.'
-                    : (rule.main100 ? ', the main is 100% rated.' : ', the rating.')),
+                    : (rule.main100 ? ', the main is 100% rated.' : ', the rating.'))
+                // the figure at max where screens planned by average count
+                // at their average (owner, 2026-12-17): no mark, the max here
+                + (typeof this.loadAtMaxText === 'function' && this.loadAtMaxText(load, d)
+                    ? ` ${this.loadAtMaxText(load, d)}` : ''),
             extra,
         };
     }
@@ -3717,8 +3760,9 @@ class _HardwareDock {
         row.className = 'hw-dock-thru';
         row.dataset.lrdThru = d.id;
         row.textContent = this.distroThruText(load);
+        const atMax = typeof this.loadAtMaxText === 'function' ? this.loadAtMaxText(load, d) : '';
         row.title = `${this.distroLabel(d)}'s own load plus every distro powered thru it, leg by leg: `
-            + 'its power in and its input carry all of it.';
+            + 'its power in and its input carry all of it.' + (atMax ? ` ${atMax}` : '');
         if (load.thru.over) {
             row.classList.add(load.overloadAccepted ? 'hw-dock-thru-accepted' : 'hw-dock-thru-over');
             row.dataset.lrdThruOver = '1';
@@ -3902,11 +3946,7 @@ class _HardwareDock {
         const fedTails = new Set(fed.map(f => f.tail));
         boxAmps += fed.reduce((t, f) => t + f.amps, 0);
         const used = legs + fed.length;
-        if (!(capA > 0) && fed.length) {
-            const fbox = typeof this.faceBox === 'function' ? this.faceBox(d, n) : null;
-            const pct = typeof this._distroPackPct === 'function' ? this._distroPackPct(d) : null;
-            if (fbox && Number(fbox.breakerA) > 0) capA = Number(fbox.breakerA) * (pct == null ? 1 : pct);
-        }
+        if (!(capA > 0) && fed.length) capA = this._dockBoxCircuitCapA(d, n);
         const free = Array.from({ length: boxSize }, (_, i) => i + 1)
             .filter(t => !byTail.has(t) && !fedTails.has(t));
         const tailClash = [...byTail.values()].some(h => h.length > 1)
@@ -4076,7 +4116,8 @@ class _HardwareDock {
             const label = head.querySelector('.hw-dock-unit-name');
             head.insertBefore(typeChip, label ? label.nextSibling : null);
         }
-        if (memberRecs.length && this._dockDistroListParts) {
+        // (a multi whose screens are gone still lists the boxes it powers)
+        if ((memberRecs.length || fed.length) && this._dockDistroListParts) {
             this._dockDistroListParts.push({
                 kind: 'multi', n, boxSize, byTail, memberRecs,
                 typeName: boxType.name, homeKind: this.pullHomeRunKind(boxType),
@@ -4399,6 +4440,27 @@ class _HardwareDock {
         return tile;
     }
 
+    // The amps a circuit of output `n` carries for a breakout box on it by
+    // itself: the output's own breaker where the distro's face is built
+    // (the custom outputs), else the figure of the screens on the same
+    // multi, else the region's standard breaker. A standard distro has no
+    // face, so a box's bar there was empty (owner's picture, 2026-12-16).
+    _dockBoxCircuitCapA(d, n) {
+        const pct = typeof this._distroPackPct === 'function' ? this._distroPackPct(d) : null;
+        const fbox = typeof this.faceBox === 'function' ? this.faceBox(d, n) : null;
+        if (fbox && Number(fbox.breakerA) > 0) return Number(fbox.breakerA) * (pct == null ? 1 : pct);
+        const on = (this._distroMultiNumbers(d.id).get(Number(n)) || []).map(m => {
+            const l = (this.project.layers || []).find(x => x.id === m.layerId);
+            const s = l && this.getSocaPlan(l).find(x => x.soca === m.soca);
+            if (!s) return 0;
+            const lim = this.circuitCapacity(l);
+            return s.spec ? this.specUsableA(s.spec, lim.pct) : lim.amps;
+        }).filter(a => a > 0);
+        if (on.length) return Math.min(...on);
+        const region = typeof this.distroRegion === 'function' ? this.distroRegion(d) : null;
+        return (DEFAULT_BREAKER[region] || DEFAULT_BREAKER.us) * (pct == null ? 1 : pct);
+    }
+
     // A circuit or output feeding a breakout box by itself
     // (app-box-power.js): the chip says the box where a screen's name
     // would be, its cable in the corner and its amps on the bar; a screen
@@ -4417,6 +4479,24 @@ class _HardwareDock {
             lines[1].style.color = holders.length ? '#d05a52' : 'var(--ps-dim, #c0c0c0)';
             lines[1].textContent = holders.length ? 'clash' : this.boxPowerChainShort(p.chain);
         }
+        const watts = this._boxPowerChainWatts(p.chain, p.volts);
+        const amps = p.volts > 0 ? watts / p.volts : 0;
+        if (!holders.length && lines[0]) {
+            // named like the circuits beside it, its amps in figures: a
+            // box's draw is a sliver of the bar
+            const label = document.createElement('span');
+            label.className = 'hw-dock-chip-box-name';
+            label.style.color = 'var(--ps-text, #f0f0f0)';
+            label.textContent = this.boxPowerCircuitName(d, { number: n, tail: t });
+            lines[0].append(' ', label);
+            if (amps > 0) {
+                const load = document.createElement('span');
+                load.className = 'hw-dock-chip-box-amps';
+                load.style.color = 'var(--ps-dim, #c0c0c0)';
+                load.textContent = `${amps.toFixed(1)} A`;
+                lines[0].append(' ', load);
+            }
+        }
         const cable = this.boxPowerCable(p.head.box.id);
         if (cable && cable.ft != null && lines[0] && !lines[0].querySelector('.hw-dock-chip-cable')) {
             lines[0].classList.add('lrd-tile-line-cable');
@@ -4425,13 +4505,9 @@ class _HardwareDock {
             corner.textContent = cable.text;
             lines[0].appendChild(corner);
         }
-        const watts = this._boxPowerChainWatts(p.chain, p.volts);
-        const amps = p.volts > 0 ? watts / p.volts : 0;
         if (face) {
             // its amps on the bar, against the output's breaker
-            const fbox = typeof this.faceBox === 'function' ? this.faceBox(d, n) : null;
-            const pct = typeof this._distroPackPct === 'function' ? this._distroPackPct(d) : null;
-            const cap = fbox && Number(fbox.breakerA) > 0 ? Number(fbox.breakerA) * (pct == null ? 1 : pct) : 0;
+            const cap = this._dockBoxCircuitCapA(d, n);
             if (!holders.length && cap > 0) {
                 face.querySelectorAll('.hw-dock-bar, .hw-dock-fill').forEach(el => el.remove());
                 this._dockChipFill(face, { frac: amps / cap, over: amps > cap + 1e-9 });
@@ -4988,6 +5064,9 @@ class _HardwareDock {
         });
         this._showLockedError(lockedMet);
         if (!jobs.length) return false;
+        // a screen taken off a standard US distro packs to its full
+        // Amperage again: the log says so (_watchRepack)
+        this._watchRepack(jobs.map(j => j.layer), action || 'Unplug');
         const strip = () => {
             jobs.forEach(j =>
                 this._wipeSocaProgramming(j.layer, j.soca, j.targets));
@@ -5067,6 +5146,7 @@ class _HardwareDock {
         sendClientLog('dock_clear', { kind: 'circuit', layerId: layer.id,
                                       soca: socaIndex, circuit: circuitNum });
         const idx = Number(socaIndex);
+        this._watchRepack([layer], 'Unplug Circuit');
         // Never a taken-over circuit's number read as a run ordinal
         // (_shareRunSegments, as _socaClearTargets).
         const runIds = this._shareRunSegments(layer, [circuitNum]).flat();

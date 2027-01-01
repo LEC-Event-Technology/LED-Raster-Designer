@@ -16,7 +16,9 @@ reads, and there is nothing between fitting and OVER.
     either kind of distro.
   - Plan circuits by average power (per screen, off by default) packs the
     automatic circuits at the average, and they read and are judged at it
-    (tests/test_average_power_figures.py has the readings).
+    (tests/test_average_power_figures.py has the readings). The map's tag
+    wears the figure only with Show Circuit Amps checked (owner,
+    2026-12-18; tests/test_show_circuit_amps.py); OVER always shows.
   - The Power tab's Totals show watts and amps at max and at average, and
     name a screen left out of the average.
 
@@ -103,6 +105,7 @@ SETUP_JS = """(o) => {
     Object.assign(gp, {
         powerVoltage: 208, powerAmperage: 20, panelWatts: 250, panelWattsAvg: 125,
         powerPlanAverage: false, powerOrganized: true, powerMaximize: false,
+        showPowerCircuitAmps: false,
         powerFlowPattern: o.hand ? 'custom' : 'tl-h',
         powerCustomPaths: o.hand ? { '1': path } : {}, powerCustomIndex: o.hand ? 2 : 1,
         powerSocaDistro: {}, powerSocaNumber: {}, powerSocaPhasePos: {}, powerSocaSplits: [],
@@ -220,14 +223,15 @@ def test_planned_by_max_the_circuit_is_over_on_a_100_percent_distro(page):
 
 
 def test_planned_by_max_the_circuit_is_over_on_an_ordinary_distro(page):
-    """The same circuit on an ordinary US distro, or on none, is held to
-    80% of its 20 A breaker, 16 A: OVER, red."""
+    """The same circuit on no distro carries its whole 20 A (2026-12-17),
+    and on an ordinary US distro is held to 80% of it, 16 A: OVER, red,
+    either way."""
     pg, errors, _ = page
     pg.evaluate(SEED_JS)
-    for where in (False, None):          # an 80% distro, and no distro at all
+    for where in (None, False):          # no distro at all, and an 80% distro
         setup(pg, hand=True, breakers100=where)
         out = ev(pg, CIRCUIT_JS)
-        assert out['limit'] == 16, (where, out)
+        assert out['limit'] == (20 if where is None else 16), (where, out)
         assert out['state'] == 'over', (where, out)
         assert out['cell'] == '34.3 · OVER', (where, out)
         assert out['tag'] == 'OVER' and out['tagFill'] == '#d05a52', (where, out)
@@ -243,6 +247,12 @@ def test_planned_by_average_a_circuit_over_even_at_average_is_over(page):
     setup(pg, hand=True, breakers100=True, wall={'panelWattsAvg': 200, 'powerPlanAverage': True})
     out = ev(pg, CIRCUIT_JS)
     assert out['readsAvg'] and out['ampsAvg'] == 27.4 and out['state'] == 'over', out
+    # the map's tag wears no amps until Show Circuit Amps is checked
+    # (owner, 2026-12-18); OVER always shows
+    assert out['cell'] == '27.4 A of 20 A · OVER' and out['tag'] == 'OVER', out
+    setup(pg, hand=True, breakers100=True, wall={'panelWattsAvg': 200, 'powerPlanAverage': True,
+                                                 'showPowerCircuitAmps': True})
+    out = ev(pg, CIRCUIT_JS)
     assert out['cell'] == '27.4 A of 20 A · OVER' and out['tag'] == '27.4 A of 20 A · OVER', out
     # and with no average figure there is nothing to read at average: OVER
     setup(pg, hand=True, breakers100=True, wall={'panelWattsAvg': None, 'powerPlanAverage': True})

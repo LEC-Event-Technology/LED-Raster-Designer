@@ -1,6 +1,180 @@
 LED RASTER DESIGNER - VERSION HISTORY
 =====================================
 
+v1.7.7 - December 20, 2026
+----------------------------
+
+The app is faster to work in, the Power map most of all: panning and
+zooming a show's power wiring is about five times quicker, and the Data
+map, tab switches and picking a screen are quicker too. The maps look
+exactly as they did. A HELIOS 8K now drives every port on its RS12s.
+
+SPEED
+
+- FIX: Panning and zooming the Power map no longer works every circuit
+  out again for each frame. It reads as smoothly as the Pixel Map.
+- FIX: The app's preferences are read once per redraw instead of
+  thousands of times, so every map draws faster, the Power and Data maps
+  most.
+- FIX: Panning and zooming the Data map keeps its port plan instead of
+  working it out again for each frame.
+- FIX: Picking a screen on a tab other than Power no longer works out its
+  power figures until the Power tab is opened, and draws the map once.
+- FIX: Switching tabs, opening or closing the Hardware tray and undo or
+  redo draw the map once instead of up to four times, and a checkbox that
+  only changes how the map looks no longer rebuilds the Hardware tray.
+
+HARDWARE
+
+- FIX: A Megapixel HELIOS 8K now drives 12 ports on every RS12 it feeds,
+  up to 96, instead of stopping at 8.
+
+TEXT
+
+- FIX: A text layer with its background turned off no longer draws an
+  empty frame around its text, even with Show Border checked. Turn the
+  background back up and the frame returns.
+
+v1.7.6 - December 18, 2026
+----------------------------
+
+The Power map's circuit tags are quieter: a 2fer or 3fer tag reads just
+2fer or 3fer, and a new checkbox puts every circuit's amps on its tag.
+
+POWER
+
+- NEW: Show Circuit Amps in Power settings, per screen and off by
+  default, shows every circuit's amps against its breaker on its tag, for
+  example 16.2 A of 20 A: at average on a screen planned by average
+  power, else at max. The binder's power maps follow it.
+- CHANGE: With it off, the Power map's tags show no amps. A 2fer or 3fer
+  tag reads just 2fer or 3fer, and a circuit of one run has no tag. OVER
+  still always shows.
+- FIX: The text in a 2fer or 3fer tag is centered on every line, on the
+  map and in the binder.
+
+v1.7.5 - December 18, 2026
+----------------------------
+
+A screen on no distro now uses the whole breaker in its Amperage box,
+and screens planned by average power count at their average at the
+distro and the service. The Power Wiring sheets of big walls show every
+breakout box, keep cables out of the boxes, and build much faster.
+
+POWER
+
+- CHANGE: A screen on no distro fills each circuit to the whole breaker
+  in its Amperage box: set 20 A and it packs 20 A a circuit. Plugged into
+  a US distro with standard breakers it fills them to 80%, and with 100%
+  rated breakers, or on a UK/EU distro, to the whole breaker, as before.
+- NEW: Plugging a screen into a US distro with standard breakers asks
+  first when its circuits would have to be laid out again, with how many
+  circuits it has now and how many it would have. Allow plugs it in, Set
+  to 100% rated changes the distro's breakers and plugs it in as it is,
+  and Cancel leaves it alone. Undo takes back either in one step.
+- CHANGE: Screens planned by average power count at their average in the
+  distro and service loads too: the legs, the main breaker check, OVER,
+  the Power tray cards, phase balance and the binder's Service, Distro
+  and Facts sheets. Hover a load to see it at max.
+- CHANGE: Shows saved before keep their circuits as they were until you
+  edit a screen's power. The screen's power section says so.
+
+BINDER
+
+- FIX: A big wall at low amps no longer loses breakout boxes from its
+  Power Wiring sheet. Every box, its cables and its name are drawn.
+- FIX: On a Power Wiring sheet, no cable runs through a breakout box it
+  doesn't plug into or over a box's name. A sheet too crowded for that is
+  laid out wider, with the boxes smaller and further apart.
+- FIX: A big wall with long circuits builds its binder in seconds instead
+  of minutes.
+
+v1.7.4 - December 16, 2026
+----------------------------
+
+A Simple binder is now just the drawings, as large as the page takes.
+Breakout box power cables get their lengths where every other power cable
+does, their tags show where each box plugs in, and the pull sheet lists
+what you really pull.
+
+POWER
+
+- NEW: Breakout box power cables have their own rows in the Power tray's
+  cable sheets and in the distro's cable list: one for each box, and one
+  for each link of a daisy chain. Boxes at the start or end of a screen's
+  circuit sit under that circuit. Before, the length was only behind the
+  box's gear.
+- NEW: With Show Cable Tags on, a breakout box's tag on the power map
+  shows its cable length, for example 25' TRUE1.
+- CHANGE: A breakout box plugged in at the end of a run has its tag on that
+  panel. Boxes on a circuit of their own stand in a row just above the
+  wall, with a line to the columns they send data to, and a box daisy
+  chained from another says which one. A box that feeds several screens
+  side by side stands over all of them.
+- CHANGE: A breakout box on a circuit of its own reads like the circuits
+  beside it in the Hardware tray: the circuit's name, its amps, and the box.
+- CHANGE: Balance can move a breakout box on a circuit of its own to
+  another socket of the same multi, its daisy chain with it. Before, the
+  box stayed put and often left nothing to balance.
+- CHANGE: Where layouts balance about the same, Balance picks the one with
+  the fewest plugs to move.
+- CHANGE: Power cable tags are on two lines, the length over the connector,
+  so they take less room across the wall.
+- FIX: Cable, 2fer and breakout box tags on the power map no longer cover
+  each other, and a breakout box's tag no longer hangs over the screen of
+  another canvas.
+- FIX: A breakout box's load bar in the Hardware tray was empty in a new
+  show until you saved it and opened it again. Totals always counted it.
+
+BINDER
+
+- CHANGE: Simple has no tables on its screen sheets. Each drawing is as
+  large as the page takes, and a tall wall prints on a portrait page.
+- NEW: In Simple, Maps and Wiring are two checkboxes under Sheets. Print
+  the plain maps, the wiring drawings, or both.
+- NEW: In Simple, a data map lists the fiber that feeds each breakout box
+  on that screen: the cable, the strands in the order they land at the
+  box, and the fan-out.
+- CHANGE: Power maps print about as large as the other maps, with the
+  panel numbers right against the wall.
+- NEW: A Power Wiring sheet shows the breakout boxes plugged into a
+  multi's own circuits next to that multi.
+- FIX: Port and circuit numbers are easy to read on any color. White on
+  bright green is now black.
+
+PULL SHEET
+
+- CHANGE: A cable with no length typed is no longer listed as "no length"
+  where it is not needed: a breakout box plugged straight into its
+  breakout, and a data port with no home run. Multis, snakes, fiber and
+  the distro's own cable still say so.
+- NEW: Before a pull sheet is exported, the Export window and the Pull
+  Sheet editor name the data ports that have no cable length, so one you
+  forgot does not go missing.
+- CHANGE: Grouped screens list their data jumps and power jumps once for
+  each length, with both screens named, instead of once for each screen.
+- CHANGE: A distro with no Type typed is listed by its rating, for example
+  400 A Distro, and one with no input picked lists its cable as Feeder.
+- CHANGE: A breakout box's power cable is listed as TRUE1 or powerCON with
+  the circuits' cables, the box named in the label, instead of as a power
+  jump.
+- FIX: Text wraps in every cell of the Excel pull sheet, and the rows are
+  tall enough to show all of it. Long labels used to be cut off.
+- FIX: A show with four or more positions shows the fourth one in the
+  Excel pull sheet. It was there, in columns that were hidden.
+
+PIXEL MAP
+
+- FIX: In Safari, the test circle of a screen hanging past the canvas edge
+  stops at the edge like the panels do.
+
+RELIABILITY
+
+- FIX: A page busy with a big export no longer takes the app for stopped
+  and reloads itself, which lost the export and the undo history. If the
+  connection does drop while the app is still running, the page carries on
+  where it was and saves what you changed meanwhile.
+
 v1.7.3 - December 15, 2026
 ----------------------------
 
