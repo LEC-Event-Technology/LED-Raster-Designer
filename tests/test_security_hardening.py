@@ -70,6 +70,32 @@ def test_mcp_api_request_blocks_percent_encoded_and_unlisted_routes():
     assert calls == [('GET', '/api/beaches?x=1')]
 
 
+def test_mcp_api_request_keeps_names_with_spaces_and_accents_encoded():
+    calls = []
+    tools = LRDTools(lambda m, p, b=None: (calls.append(p) or (200, {}, b'{}')))
+    for path in ('/api/presets/My%20Preset', '/api/presets/My Preset',
+                 '/api/presets/Caf%C3%A9', '/api/presets/a%3Fb'):
+        tools.api_request('GET', path)
+    assert calls == ['/api/presets/My%20Preset', '/api/presets/My%20Preset',
+                     '/api/presets/Caf%C3%A9', '/api/presets/a%3Fb']
+
+
+def test_request_size_is_capped_on_the_hosted_server_only():
+    script = "import app; print('LIMIT', app.app.config['MAX_CONTENT_LENGTH'])"
+    for hosted, want in (('1', 'LIMIT 134217728'), ('', 'LIMIT None')):
+        env = {k: v for k, v in os.environ.items() if k != 'LRD_MAX_CONTENT_LENGTH'}
+        env['LRD_MULTI_SHOW'] = hosted
+        out = subprocess.run([sys.executable, '-c', script], cwd=os.path.join(ROOT, 'src'), env=env,
+                             capture_output=True, text=True, check=True, timeout=60).stdout
+        assert want in out, (hosted, out)
+
+
+def test_preset_picker_escapes_the_sizes_a_preset_carries():
+    text = open(os.path.join(ROOT, 'src/static/js/app-presets.js'), encoding='utf-8').read()
+    assert 'sublabel: this.formatPresetSublabel(' not in text
+    assert text.count('sublabel: this.escapeHtml(this.formatPresetSublabel(') == 2
+
+
 def test_hosted_mode_disables_all_host_only_endpoints_even_from_loopback(monkeypatch):
     monkeypatch.setenv('LRD_MULTI_SHOW', '1')
     store = show_store.SQLiteStore(':memory:')
@@ -246,7 +272,6 @@ def test_file_signer_gateway_and_bounded_job_queue(monkeypatch, tmp_path):
 
 def test_security_headers_limits_and_no_js_function_constructor(client):
     assert app_module.Image.MAX_IMAGE_PIXELS is not None and app_module.Image.MAX_IMAGE_PIXELS <= 900_000_000
-    assert app_module.app.config['MAX_CONTENT_LENGTH'] > 0
     assert app_module.app.config['SECRET_KEY'] != 'led-raster-designer-secret'
 
     # Grid clamp prevents unbounded panel allocation

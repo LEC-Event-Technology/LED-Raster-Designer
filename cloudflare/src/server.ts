@@ -44,7 +44,10 @@ export function storeSqlAllowed(sql: unknown): sql is string {
 	if (!s || s.length > 4096 || s.includes(";") || s.includes("--") || s.includes("/*") || s.includes("*/") || s.includes("\0")) {
 		return false;
 	}
-	if (/\b(oauth_|sqlite_|pragma|drop|delete|alter|create|replace|attach|detach|vacuum|reindex)\b/i.test(s)) {
+	// Anywhere in the text, with no word boundary: "_" is a word character, so
+	// \boauth_\b would never match oauth_codes. Quoted names are not needed.
+	if (/oauth_|sqlite_|pragma/i.test(s) || /["`[\]]/.test(s)) return false;
+	if (/\b(drop|delete|alter|create|replace|attach|detach|vacuum|reindex)\b/i.test(s)) {
 		return false;
 	}
 	for (const m of s.matchAll(/\b(?:FROM|JOIN)\s+([A-Za-z_][A-Za-z0-9_]*)/gi)) {

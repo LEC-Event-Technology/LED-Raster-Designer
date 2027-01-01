@@ -79,7 +79,11 @@ app = Flask(__name__,
             template_folder=os.path.join(BASE_DIR, 'templates'),
             static_folder=os.path.join(BASE_DIR, 'static'))
 app.config['SECRET_KEY'] = os.environ.get('LRD_SECRET_KEY') or secrets.token_hex(32)
-app.config['MAX_CONTENT_LENGTH'] = int(os.environ.get('LRD_MAX_CONTENT_LENGTH') or (128 * 1024 * 1024))
+# The hosted server caps a request's size. The desktop app does not: it saves
+# its own exports through this server, and a large PSD is well past 128 MB.
+app.config['MAX_CONTENT_LENGTH'] = (
+    int(os.environ.get('LRD_MAX_CONTENT_LENGTH') or (128 * 1024 * 1024 if show_sessions.multi_show() else 0))
+    or None)
 
 
 def _socket_origin_allowed(origin, environ):

@@ -57,6 +57,12 @@ describe("StoreGateway SQL allowlist", () => {
 			"SELECT doc FROM shows WHERE id = ?; DROP TABLE shows",
 			"SELECT doc FROM shows -- comment",
 			"SELECT /* x */ doc FROM shows WHERE id = ?",
+			"SELECT r.email FROM shows, oauth_refresh r",
+			'SELECT (SELECT email FROM "oauth_refresh") FROM shows',
+			"SELECT (SELECT sql FROM [sqlite_master]) FROM shows",
+			"SELECT name FROM shows, pragma_table_info('shows')",
+			"INSERT INTO shows (id, doc, updated_at) SELECT email, token_hash, 1 FROM jobs, oauth_refresh",
+			"UPDATE jobs SET error = (SELECT email FROM `oauth_codes`) WHERE id = ?",
 		];
 		for (const sql of blocked) {
 			expect(storeSqlAllowed(sql), sql).toBe(false);

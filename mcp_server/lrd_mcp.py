@@ -436,7 +436,8 @@ class LRDTools:
                 or not any(bare == p or bare.startswith(p + '/') for p in ALLOWED_API_PREFIXES)):
             raise LRDError(f'{bare} acts on the computer, not the show, and is not '
                            'available through MCP.')
-        clean_url = bare + (('?' + raw_split.query) if raw_split.query else '')
+        # Checked decoded, sent encoded: a name may hold spaces or accents.
+        clean_url = urllib.parse.quote(bare, safe='/') + (('?' + raw_split.query) if raw_split.query else '')
         data, _ = self._call(method, clean_url, body, ok=range(200, 300))
         if method != 'GET':
             self._mark_unsaved()
