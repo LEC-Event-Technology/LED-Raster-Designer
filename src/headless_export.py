@@ -17,6 +17,9 @@ One exporter holds one browser and must be used from one thread
 Settings (environment):
   LRD_CHROMIUM   path of the Chromium binary (default: Playwright's own,
                  or /opt/pw-browsers/chromium when that exists)
+  LRD_TIMEZONE   time zone of the dates the page prints (binder, pull
+                 sheet, labels), such as America/Chicago (default: the
+                 machine's own, which is UTC in the container)
 """
 import base64
 import os
@@ -162,7 +165,11 @@ class HeadlessExporter:
             raise ExportError(f'unknown export kinds: {", ".join(unknown)}')
         self.start()
         result = ExportResult()
-        context = self._browser.new_context(viewport={'width': 1600, 'height': 1000}, accept_downloads=False)
+        options = {'viewport': {'width': 1600, 'height': 1000}, 'accept_downloads': False}
+        timezone = os.environ.get('LRD_TIMEZONE', '').strip()
+        if timezone:
+            options['timezone_id'] = timezone
+        context = self._browser.new_context(**options)
         page = context.new_page()
         page_errors = []
         page.on('pageerror', lambda e: page_errors.append(str(e)))

@@ -3,11 +3,14 @@ on a worker, its files go to the blob store with a record each, and the
 routes hand them back. The queue is tested with a stand-in exporter; the
 last test runs the real headless page and is skipped without Playwright."""
 
+import datetime
+import io
 import os
 import socket
 import sys
 import threading
 import time
+import zipfile
 
 import pytest
 
@@ -176,6 +179,11 @@ def test_the_headless_page_makes_every_export(monkeypatch):
     if not headless_export.chromium_path() and not os.environ.get('PLAYWRIGHT_BROWSERS_PATH'):
         pytest.skip('no Chromium for Playwright')
     monkeypatch.setenv('LRD_MULTI_SHOW', '1')
+    # A zone whose date is not the UTC one at this hour: the paperwork carries
+    # the date where LRD_TIMEZONE says, not the container's (UTC).
+    now = datetime.datetime.now(datetime.timezone.utc)
+    zone, hours = ('Pacific/Kiritimati', 14) if now.hour >= 10 else ('Pacific/Pago_Pago', -11)
+    monkeypatch.setenv('LRD_TIMEZONE', zone)
     store = show_store.SQLiteStore(':memory:')
     saved = dict(show_sessions._sessions)
     show_sessions.reset_all()
@@ -212,6 +220,9 @@ def test_the_headless_page_makes_every_export(monkeypatch):
         assert by_kind['pixel_map'].data[:8] == b'\x89PNG\r\n\x1a\n'
         assert by_kind['binder'].data[:5] == b'%PDF-'
         assert by_kind['pull_sheet'].data[:2] == b'PK'
+        day = ((now + datetime.timedelta(hours=hours)).date() - datetime.date(1899, 12, 30)).days
+        with zipfile.ZipFile(io.BytesIO(by_kind['pull_sheet'].data)) as z:
+            assert f'<v>{day}</v>' in z.read('xl/worksheets/sheet1.xml').decode()
         assert by_kind['psd'].data[:4] == b'8BPS'
         assert b'<?xml' in by_kind['resolume_xml'].data[:100]
     finally:
