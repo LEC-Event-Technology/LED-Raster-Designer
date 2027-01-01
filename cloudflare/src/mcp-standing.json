@@ -1,0 +1,637 @@
+{
+	"protocol": "2026-07-28",
+	"results": {
+		"prompts/list": {
+			"_meta": {
+				"io.modelcontextprotocol/serverInfo": {
+					"name": "LED Raster Designer",
+					"version": ""
+				}
+			},
+			"cacheScope": "private",
+			"prompts": [],
+			"resultType": "complete",
+			"ttlMs": 0
+		},
+		"resources/list": {
+			"_meta": {
+				"io.modelcontextprotocol/serverInfo": {
+					"name": "LED Raster Designer",
+					"version": ""
+				}
+			},
+			"cacheScope": "private",
+			"resources": [],
+			"resultType": "complete",
+			"ttlMs": 0
+		},
+		"server/discover": {
+			"_meta": {
+				"io.modelcontextprotocol/serverInfo": {
+					"name": "LED Raster Designer",
+					"version": ""
+				}
+			},
+			"cacheScope": "private",
+			"capabilities": {
+				"prompts": {},
+				"resources": {},
+				"tools": {}
+			},
+			"instructions": "LED Raster Designer makes the paperwork for LED video walls: pixel maps,\ncabinet ID, data and power maps, the cable binder PDF and the pull sheet.\nShows are kept on the server. Start with open_show (give external_ref, such as\nthe Flex quote number, so a rerun lands on the same show) or list_shows. A\n\"screen\" or wall is columns x rows of cabinets of one panel model placed on a\ncanvas in pixels. set_walls sets every wall of a show at once from library\npanels (search_panel_library finds them, e.g. Absen \"VN4.8 Pro\", \"VN 8.3\",\n\"JP8 Pro\"). The other screen tools adjust one wall, and api_request reaches\nany other /api route of the show (processors, port assignment, power).\ngenerate_paperwork makes the files and returns download links valid for a\nday. save_version keeps the show as it is now.\n",
+			"resultType": "complete",
+			"supportedVersions": [
+				"2026-07-28"
+			],
+			"ttlMs": 0
+		},
+		"tools/list": {
+			"_meta": {
+				"io.modelcontextprotocol/serverInfo": {
+					"name": "LED Raster Designer",
+					"version": ""
+				}
+			},
+			"cacheScope": "private",
+			"resultType": "complete",
+			"tools": [
+				{
+					"description": "Every show kept on the server, newest first.",
+					"inputSchema": {
+						"properties": {},
+						"type": "object"
+					},
+					"name": "list_shows"
+				},
+				{
+					"description": "Make a show, or find the one already made with this external_ref\n        (such as a Flex quote or job number). Returns its show_id.",
+					"inputSchema": {
+						"properties": {
+							"external_ref": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								],
+								"default": null
+							},
+							"name": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"name"
+						],
+						"type": "object"
+					},
+					"name": "open_show"
+				},
+				{
+					"description": "A show's canvases and every screen with its size in cabinets and\n        pixels, position, panel model, weight and watts per cabinet.",
+					"inputSchema": {
+						"properties": {
+							"show_id": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"show_id"
+						],
+						"type": "object"
+					},
+					"name": "get_show_summary"
+				},
+				{
+					"description": "Set a show's walls at once. Each wall: {\"name\", \"manufacturer\",\n        \"model\", \"columns\", \"rows\", \"offset_x\"?, \"offset_y\"?, \"canvas_id\"?}\n        with a library panel (search_panel_library). A wall without offsets\n        goes to the right of the one before. replace (default) removes the\n        show's screens first; false adds these to them. fit_canvas (default)\n        grows the canvas raster to hold the walls, so no export cuts one off.",
+					"inputSchema": {
+						"properties": {
+							"fit_canvas": {
+								"default": true,
+								"type": "boolean"
+							},
+							"replace": {
+								"default": true,
+								"type": "boolean"
+							},
+							"show_id": {
+								"type": "string"
+							},
+							"walls": {
+								"items": {
+									"additionalProperties": true,
+									"type": "object"
+								},
+								"type": "array"
+							}
+						},
+						"required": [
+							"show_id",
+							"walls"
+						],
+						"type": "object"
+					},
+					"name": "set_walls"
+				},
+				{
+					"description": "Search the LED panel library by model and/or manufacturer: pixels,\n        mm size, pitch, weight and watts.",
+					"inputSchema": {
+						"properties": {
+							"limit": {
+								"default": 25,
+								"type": "integer"
+							},
+							"manufacturer": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								],
+								"default": null
+							},
+							"query": {
+								"default": "",
+								"type": "string"
+							}
+						},
+						"type": "object"
+					},
+					"name": "search_panel_library"
+				},
+				{
+					"description": "Every screen of a show, or only those on one canvas.",
+					"inputSchema": {
+						"properties": {
+							"canvas_id": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								],
+								"default": null
+							},
+							"show_id": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"show_id"
+						],
+						"type": "object"
+					},
+					"name": "list_screens"
+				},
+				{
+					"description": "Every field of one screen, by id or exact name.",
+					"inputSchema": {
+						"properties": {
+							"include_cabinets": {
+								"default": false,
+								"type": "boolean"
+							},
+							"screen_id": {
+								"type": "string"
+							},
+							"show_id": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"show_id",
+							"screen_id"
+						],
+						"type": "object"
+					},
+					"name": "get_screen"
+				},
+				{
+					"description": "Add one screen of columns x rows cabinets at offset_x/offset_y px,\n        of a library panel (manufacturer + model) or of cabinet_width x\n        cabinet_height px.",
+					"inputSchema": {
+						"properties": {
+							"cabinet_height": {
+								"anyOf": [
+									{
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								],
+								"default": null
+							},
+							"cabinet_width": {
+								"anyOf": [
+									{
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								],
+								"default": null
+							},
+							"canvas_id": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								],
+								"default": null
+							},
+							"columns": {
+								"default": 8,
+								"type": "integer"
+							},
+							"manufacturer": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								],
+								"default": null
+							},
+							"model": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								],
+								"default": null
+							},
+							"name": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								],
+								"default": null
+							},
+							"offset_x": {
+								"default": 0,
+								"type": "number"
+							},
+							"offset_y": {
+								"default": 0,
+								"type": "number"
+							},
+							"rows": {
+								"default": 5,
+								"type": "integer"
+							},
+							"show_id": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"show_id"
+						],
+						"type": "object"
+					},
+					"name": "add_screen"
+				},
+				{
+					"description": "Change fields on a screen, by id or exact name (name, columns,\n        rows, offset_x, offset_y, powerVoltage, dataFlowPattern, ...).",
+					"inputSchema": {
+						"properties": {
+							"fields": {
+								"additionalProperties": true,
+								"type": "object"
+							},
+							"screen_id": {
+								"type": "string"
+							},
+							"show_id": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"show_id",
+							"screen_id",
+							"fields"
+						],
+						"type": "object"
+					},
+					"name": "update_screen"
+				},
+				{
+					"description": "Delete a screen, by id or exact name.",
+					"inputSchema": {
+						"properties": {
+							"screen_id": {
+								"type": "string"
+							},
+							"show_id": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"show_id",
+							"screen_id"
+						],
+						"type": "object"
+					},
+					"name": "delete_screen"
+				},
+				{
+					"description": "Put a library panel on an existing screen.",
+					"inputSchema": {
+						"properties": {
+							"manufacturer": {
+								"type": "string"
+							},
+							"model": {
+								"type": "string"
+							},
+							"screen_id": {
+								"type": "string"
+							},
+							"show_id": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"show_id",
+							"screen_id",
+							"manufacturer",
+							"model"
+						],
+						"type": "object"
+					},
+					"name": "apply_panel_model"
+				},
+				{
+					"description": "Processors and cards the app knows, with the id add_processor takes.",
+					"inputSchema": {
+						"properties": {
+							"limit": {
+								"default": 40,
+								"type": "integer"
+							},
+							"query": {
+								"default": "",
+								"type": "string"
+							}
+						},
+						"type": "object"
+					},
+					"name": "search_processor_catalog"
+				},
+				{
+					"description": "A show's processors, their cards and ports, and the network.",
+					"inputSchema": {
+						"properties": {
+							"show_id": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"show_id"
+						],
+						"type": "object"
+					},
+					"name": "list_processors"
+				},
+				{
+					"description": "Add a processor to a show by catalog id.",
+					"inputSchema": {
+						"properties": {
+							"device_id": {
+								"type": "string"
+							},
+							"name": {
+								"default": "",
+								"type": "string"
+							},
+							"show_id": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"show_id",
+							"device_id"
+						],
+						"type": "object"
+					},
+					"name": "add_processor"
+				},
+				{
+					"description": "Remove a processor from a show.",
+					"inputSchema": {
+						"properties": {
+							"processor_id": {
+								"type": "string"
+							},
+							"show_id": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"show_id",
+							"processor_id"
+						],
+						"type": "object"
+					},
+					"name": "delete_processor"
+				},
+				{
+					"description": "Make a show's files and return download links (valid a day).\n        kinds: pixel_map, cabinet_id, show_look, data_flow, power (PNGs),\n        psd, binder (cable binder PDF), pull_sheet (xlsx), resolume_xml.\n        Default: pixel_map, cabinet_id, data_flow, power, binder,\n        pull_sheet. If it is still running after wait_seconds, get_job\n        checks on it.",
+					"inputSchema": {
+						"properties": {
+							"kinds": {
+								"anyOf": [
+									{
+										"items": {
+											"type": "string"
+										},
+										"type": "array"
+									},
+									{
+										"type": "null"
+									}
+								],
+								"default": null
+							},
+							"show_id": {
+								"type": "string"
+							},
+							"wait_seconds": {
+								"default": 150,
+								"type": "integer"
+							}
+						},
+						"required": [
+							"show_id"
+						],
+						"type": "object"
+					},
+					"name": "generate_paperwork"
+				},
+				{
+					"description": "The state of a generate_paperwork job, and its files when done.",
+					"inputSchema": {
+						"properties": {
+							"job_id": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"job_id"
+						],
+						"type": "object"
+					},
+					"name": "get_job"
+				},
+				{
+					"description": "Files made for a show (or one job), newest first, with download links.",
+					"inputSchema": {
+						"properties": {
+							"job_id": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								],
+								"default": null
+							},
+							"show_id": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"show_id"
+						],
+						"type": "object"
+					},
+					"name": "list_files"
+				},
+				{
+					"description": "Keep the show as it is now as its next numbered version.",
+					"inputSchema": {
+						"properties": {
+							"note": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								],
+								"default": null
+							},
+							"show_id": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"show_id"
+						],
+						"type": "object"
+					},
+					"name": "save_version"
+				},
+				{
+					"description": "A show's saved versions, newest first.",
+					"inputSchema": {
+						"properties": {
+							"show_id": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"show_id"
+						],
+						"type": "object"
+					},
+					"name": "list_versions"
+				},
+				{
+					"description": "Call any other /api route of a show the way its page does (port\n        assignments, canvases, groups, beaches, snakes, power). Routes that\n        act on the computer are refused.",
+					"inputSchema": {
+						"properties": {
+							"body": {
+								"anyOf": [
+									{
+										"additionalProperties": true,
+										"type": "object"
+									},
+									{
+										"items": {},
+										"type": "array"
+									},
+									{
+										"type": "null"
+									}
+								],
+								"default": null
+							},
+							"method": {
+								"type": "string"
+							},
+							"path": {
+								"type": "string"
+							},
+							"show_id": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"show_id",
+							"method",
+							"path"
+						],
+						"type": "object"
+					},
+					"name": "api_request",
+					"outputSchema": {
+						"properties": {
+							"result": {
+								"anyOf": [
+									{
+										"additionalProperties": true,
+										"type": "object"
+									},
+									{
+										"items": {},
+										"type": "array"
+									},
+									{
+										"type": "null"
+									}
+								]
+							}
+						},
+						"required": [
+							"result"
+						],
+						"type": "object"
+					}
+				}
+			],
+			"ttlMs": 0
+		}
+	}
+}
