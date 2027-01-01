@@ -2057,7 +2057,15 @@ def preferred_cable_unit(prefs=None):
     return 'm' if isinstance(prefs, dict) and prefs.get('cableUnit') == 'm' else 'ft'
 
 
+def new_screen_power():
+    """(volts, breaker amps) a new screen starts with: 208 V and 20 A on the
+    hosted server (2026-12-31), 120 V and 15 A in the desktop app. The
+    page's own defaults are app-preferences.js getPreferencesDefaults."""
+    return (208, 20) if show_sessions.multi_show() else (120, 15)
+
+
 def create_layer(name, columns, rows, cabinet_width, cabinet_height, offset_x=0, offset_y=0):
+    volts, breaker = new_screen_power()
     layer = {
         'id': _layer_ids['n'],
         'type': 'screen',
@@ -2120,10 +2128,10 @@ def create_layer(name, columns, rows, cabinet_width, cabinet_height, offset_x=0,
         # the user's preference on top, same as bitDepth/frameRate.
         'lowLatency': False,
         # Power settings defaults
-        'powerVoltage': 120,
-        'powerVoltageCustom': 120,
-        'powerAmperage': 15,
-        'powerAmperageCustom': 15,
+        'powerVoltage': volts,
+        'powerVoltageCustom': volts,
+        'powerAmperage': breaker,
+        'powerAmperageCustom': breaker,
         'panelWatts': 200,
         'powerMaximize': False,
         'powerOrganized': True,
