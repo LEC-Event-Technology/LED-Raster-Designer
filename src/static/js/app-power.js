@@ -12,6 +12,12 @@ import { sendClientLog, sendClientLogOnChange, isVerticalFlowPattern } from './h
 // MAJOR.MINOR.PATCH only, so "1.5.4-beta.3" reads as 1.5.4: not before it.
 const KEPT_SHARES_BEFORE = '1.5.4';
 
+// ON THE HOSTED SERVER a screen on no distro packs to this share of its
+// breaker, 17.5 A on a 20 A one, where its region is US (2026-12-31). The
+// walls made there for the paperwork are on no distro. The desktop app packs
+// them to the full Amperage (_noDistroPct).
+const HOSTED_NO_DISTRO_PCT = 17.5 / 20;
+
 class _Power {
 
     // While ONE overridden run is open for redrawing, the editable runs ARE
@@ -767,7 +773,13 @@ class _Power {
     noDistroPackText(cap = null) {
         if (cap && (cap.keptAt80 || cap.oldRules) && !cap.byDistro && cap.pct < 1) {
             return 'This screen keeps the circuits the show was saved with: a screen on no distro '
-                + 'packed to 80% of its breaker then. Any change to its power packs it to its full Amperage.';
+                + 'packed to 80% of its breaker then. Any change to its power packs it to '
+                + (this.onHostedServer() ? '87.5% of it.' : 'its full Amperage.');
+        }
+        if (this.onHostedServer()) {
+            return 'A screen on no distro packs to 87.5% of its breaker: 17.5 A on a 20 A breaker. Only 220 and '
+                + '230 V, the UK/EU figures, pack to the breaker, unless the show\'s distros are US. Plugged into '
+                + 'a distro it follows that distro: 80% of the breaker unless the distro has 100% rated breakers.';
         }
         return 'A screen on no distro packs to its full Amperage. Plugged into a distro it follows that '
             + 'distro: 80% of the breaker unless the distro has 100% rated breakers.';
@@ -901,7 +913,12 @@ class _Power {
         if (layer && typeof this.keptNoDistroAt80 === 'function' && this.keptNoDistroAt80(layer)) {
             return us ? 0.8 : 1;
         }
+        if (this.onHostedServer()) return us ? HOSTED_NO_DISTRO_PCT : 1;
         return 1;
+    }
+
+    onHostedServer() {
+        return typeof window !== 'undefined' && !!window.LRD_SHOW;
     }
 
     // How many multis `layer` has when its circuits are packed at `pct` of

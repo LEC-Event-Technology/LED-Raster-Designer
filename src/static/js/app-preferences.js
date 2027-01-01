@@ -76,11 +76,12 @@ class _Preferences {
             lowLatency: false,
             bitDepth: 8,
             frameRate: 60,
-            powerVoltage: 120,
+            // 208 V and 20 A on the hosted server (app.py new_screen_power)
+            powerVoltage: typeof window !== 'undefined' && window.LRD_SHOW ? 208 : 120,
             // A record saved by a build whose list offers 120V, not 110V
             // (owner, 2026-12-04): a 110 in it was typed (getPreferences).
             powerVoltage120: true,
-            powerAmperage: 15,
+            powerAmperage: typeof window !== 'undefined' && window.LRD_SHOW ? 20 : 15,
             powerWatts: 200,
             canvasGap: 0,
             // Project-wide canvas font. Applies to every label drawn on the
