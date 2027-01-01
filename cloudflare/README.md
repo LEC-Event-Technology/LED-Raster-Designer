@@ -97,6 +97,11 @@ runs (it builds the image), which the GitHub workflow has.
 
 - The container stops after 10 minutes with no request and starts again on
   the next one (a cold start takes a little while: Python and Chromium).
+- The Worker answers the questions Claude's connector asks by itself every few
+  minutes (what the server is, which tools it has), so they don't keep the
+  container up. After changing a tool or its description, run
+  `python mcp_server/standing_replies.py` to write the answers again (CI
+  checks them).
 - A deploy does not restart a container that is already running: it keeps the
   old image until it has been idle for 10 minutes. To replace it at once,
   change `SERVER_NAME` in `src/index.ts` and deploy (the server keeps nothing

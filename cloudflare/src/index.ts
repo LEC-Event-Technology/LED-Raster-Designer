@@ -27,6 +27,7 @@ import {
 	type Fetch,
 	type OAuthConfig,
 } from "./oauth";
+import { answerStanding } from "./mcp-standing";
 import { MCP_PORT, PORT_HEADER, type Env } from "./server";
 import { D1OAuthStore } from "./store";
 
@@ -36,7 +37,7 @@ const USER_HEADER = "X-LRD-User";
 const ACCESS_TOKEN_SECONDS = 3600;
 // The one server object. It keeps nothing (shows are in D1, files in R2), so
 // a new name is a safe way to replace one that is stuck.
-const SERVER_NAME = "lrd";
+const SERVER_NAME = "lrd-2";
 
 export function config(env: Env): OAuthConfig {
 	const list = (s: string | undefined) =>
@@ -127,7 +128,9 @@ async function mcpHost(request: Request, url: URL, env: Env): Promise<Response> 
 				"WWW-Authenticate": `Bearer resource_metadata="${env.MCP_ORIGIN}/.well-known/oauth-protected-resource", scope="lrd"`,
 			});
 		}
-		return toServer(request, env, email, MCP_PORT);
+		const answer = await answerStanding(request);
+		if (answer instanceof Response) return answer;
+		return toServer(answer, env, email, MCP_PORT);
 	}
 	if (path.startsWith("/files/") && request.method === "GET") {
 		return serveSignedFile(path.slice("/files/".length), url.searchParams, env);

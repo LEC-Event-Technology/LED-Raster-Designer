@@ -62,6 +62,16 @@ jobs:
           npx tsc --noEmit
           npx vitest run
 
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: The Worker's standing MCP answers are the server's
+        working-directory: .
+        run: |
+          pip install "mcp>=2.0,<3" httpx
+          python mcp_server/standing_replies.py --check
+
   version-check:
     name: Version Consistency
     runs-on: ubuntu-latest
