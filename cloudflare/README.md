@@ -73,7 +73,11 @@ runs (it builds the image), which the GitHub workflow has.
 
    Copy each application's **Application Audience (AUD) tag**, and the team
    domain (`https://<team>.cloudflareaccess.com`).
-4. **Deploy**, one of:
+4. **The logo on the pixel maps**: save it as `src/static/brand/logo-white.png`,
+   a PNG with a transparent background, white for a black page and about 1600
+   pixels wide. Git ignores that folder, so a deploy from GitHub Actions has no
+   logo and its pixel maps are drawn without one (the job's `warnings` say so).
+5. **Deploy**, one of:
    - A computer with Docker running and `npx wrangler login` done:
      `npm ci`,
      `npx wrangler d1 migrations apply DB --remote -c wrangler.lec.jsonc` and
@@ -82,7 +86,7 @@ runs (it builds the image), which the GitHub workflow has.
      `CLOUDFLARE_ACCOUNT_ID` and `LRD_WRANGLER_CONFIG` (the whole text of
      `wrangler.lec.jsonc`), then run **Actions > Deploy to Cloudflare**. Its
      log is public, so it hides what wrangler prints.
-5. **Claude connector** (an Owner of LEC's Claude organization):
+6. **Claude connector** (an Owner of LEC's Claude organization):
    1. Organization settings > Connectors > add a custom connector for the
       organization, URL `https://lrd-mcp.example.com/mcp`.
    2. Open it, and on the **Auto-connect** row click **Set up**. Choose
@@ -111,6 +115,18 @@ runs (it builds the image), which the GitHub workflow has.
   or Claude organization. An access token already issued lasts at most an
   hour; a refresh token (interactive sign-in only) is refused once their
   email is off the allowed domain.
+
+## Pixel maps
+
+The hosted server draws every Pixel Map in one style
+(`src/static/js/canvas-lec-style.js`): three blues in diagonal steps, an X on
+each tile, center lines, a dashed circle and diagonals, a badge with the wall's
+name, place and size, and on a solid black canvas the logo, the show, venue and
+year, the map number and the version. There is no setting to turn it off. The
+words come from the **Map Title** panel on the Pixel Map tab or the
+`set_map_title` tool, and follow the project name and the binder when empty. A
+new show's canvas is 3840 x 2160. The desktop app keeps the original's style
+and its 1920 x 1080 canvas.
 
 ## Known limits
 

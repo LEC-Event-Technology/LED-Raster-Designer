@@ -38,7 +38,7 @@
 				"resources": {},
 				"tools": {}
 			},
-			"instructions": "LED Raster Designer makes the paperwork for LED video walls: pixel maps,\ncabinet ID, data and power maps, the cable binder PDF and the pull sheet.\nShows are kept on the server. Start with open_show (give external_ref, such as\nthe Flex quote number, so a rerun lands on the same show) or list_shows. A\n\"screen\" or wall is columns x rows of cabinets of one panel model placed on a\ncanvas in pixels. set_walls sets every wall of a show at once from library\npanels (search_panel_library finds them, e.g. Absen \"VN4.8 Pro\", \"VN 8.3\",\n\"JP8 Pro\"). The other screen tools adjust one wall, and api_request reaches\nany other /api route of the show (processors, port assignment, power).\ngenerate_paperwork makes the files and returns download links valid for a\nday. save_version keeps the show as it is now.\n",
+			"instructions": "LED Raster Designer makes the paperwork for LED video walls: pixel maps,\ncabinet ID, data and power maps, the cable binder PDF and the pull sheet.\nShows are kept on the server. Start with open_show (give external_ref, such as\nthe Flex quote number, so a rerun lands on the same show) or list_shows. A\n\"screen\" or wall is columns x rows of cabinets of one panel model placed on a\ncanvas in pixels. set_walls sets every wall of a show at once from library\npanels (search_panel_library finds them, e.g. Absen \"VN4.8 Pro\", \"VN 8.3\",\n\"JP8 Pro\"). The other screen tools adjust one wall, and api_request reaches\nany other /api route of the show (processors, port assignment, power).\nPixel maps are always drawn in the LEC style, with the logo, show, venue, year,\nmap number and version in a corner: set_map_title gives those words.\ngenerate_paperwork makes the files and returns download links valid for a\nday. save_version keeps the show as it is now.\n",
 			"resultType": "complete",
 			"supportedVersions": [
 				"2026-07-28"
@@ -134,6 +134,65 @@
 						"type": "object"
 					},
 					"name": "set_walls"
+				},
+				{
+					"description": "Set the words in the corner of a show's pixel maps, drawn as SHOW -\n        VENUE YEAR, then MAP 1/1 @ 3840x2160 (worked out), then the version\n        (V1). A word not given stays as it is. An empty one follows the show:\n        its name, the binder's venue, the year in the binder's dates and the\n        binder's Rev.",
+					"inputSchema": {
+						"properties": {
+							"show": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								],
+								"default": null
+							},
+							"show_id": {
+								"type": "string"
+							},
+							"venue": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								],
+								"default": null
+							},
+							"version": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								],
+								"default": null
+							},
+							"year": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								],
+								"default": null
+							}
+						},
+						"required": [
+							"show_id"
+						],
+						"type": "object"
+					},
+					"name": "set_map_title"
 				},
 				{
 					"description": "Search the LED panel library by model and/or manufacturer: pixels,\n        mm size, pitch, weight and watts.",
@@ -454,7 +513,7 @@
 					"name": "delete_processor"
 				},
 				{
-					"description": "Make a show's files and return download links (valid a day).\n        kinds: pixel_map, cabinet_id, show_look, data_flow, power (PNGs),\n        psd, binder (cable binder PDF), pull_sheet (xlsx), resolume_xml.\n        Default: pixel_map, cabinet_id, data_flow, power, binder,\n        pull_sheet. If it is still running after wait_seconds, get_job\n        checks on it.",
+					"description": "Make a show's files and return download links (valid a day).\n        kinds: pixel_map, cabinet_id, show_look, data_flow, power (PNGs),\n        psd, binder (cable binder PDF), pull_sheet (xlsx), resolume_xml.\n        Default: pixel_map, cabinet_id, data_flow, power, binder,\n        pull_sheet. Check the words on the pixel map first (set_map_title). If it is still running after wait_seconds, get_job\n        checks on it.",
 					"inputSchema": {
 						"properties": {
 							"kinds": {

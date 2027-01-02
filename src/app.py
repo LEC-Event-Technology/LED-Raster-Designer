@@ -911,18 +911,27 @@ def log_canvas_size_changes(before, project, reason):
         })
 
 
+def new_show_raster():
+    """(width, height) of a new show's canvas: 3840 x 2160 on the hosted
+    server, the page its Pixel Maps are drawn for (2027-01-02), 1920 x 1080 in
+    the desktop app. The page's own defaults are app-preferences.js
+    getPreferencesDefaults."""
+    return (3840, 2160) if show_sessions.multi_show() else (1920, 1080)
+
+
 def _build_initial_project():
     """Build the in-memory project dict used at app startup and by /new."""
+    width, height = new_show_raster()
     project = {
         'name': 'Untitled Project',
-        'raster_width': 1920,
-        'raster_height': 1080,
+        'raster_width': width,
+        'raster_height': height,
         # Show Look has its own raster size, defaults to the same as the
         # processor raster so existing projects open identically. The Show
         # Look raster is used as the export canvas size for the Show Look /
         # Data / Power views (which all render at the show position).
-        'show_raster_width': 1920,
-        'show_raster_height': 1080,
+        'show_raster_width': width,
+        'show_raster_height': height,
         # Wiring view perspective per tab. 'front' shows the layout as the
         # audience sees it (matching Show Look). 'back' horizontally mirrors
         # the geometry so the techs working behind the wall see it from their

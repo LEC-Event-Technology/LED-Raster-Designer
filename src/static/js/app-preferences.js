@@ -23,8 +23,9 @@ const RETIRED_PANEL_PREFERENCE_KEYS = ['panelWidth', 'panelHeight', 'panelWidthM
 class _Preferences {
     getPreferencesDefaults() {
         return {
-            rasterWidth: 1920,
-            rasterHeight: 1080,
+            // 3840 x 2160 on the hosted server (app.py new_show_raster)
+            rasterWidth: typeof window !== 'undefined' && window.LRD_SHOW ? 3840 : 1920,
+            rasterHeight: typeof window !== 'undefined' && window.LRD_SHOW ? 2160 : 1080,
             columns: 8,
             rows: 5,
             // The panel is no preference (1.6.0, owner 2026-11-02): a new

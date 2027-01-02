@@ -67,3 +67,7 @@ src/BUILD_TAG.txt
 
 # Local test runs (scripts/run_tests.py): log, JUnit results, summary
 test-results/
+
+# The logo on the hosted server's Pixel Maps (canvas-lec-style.js): a file of
+# the server's own, never committed (cloudflare/README.md)
+src/static/brand/
