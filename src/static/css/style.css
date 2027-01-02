@@ -3536,3 +3536,10 @@ body.s3d-scrubbing .s3d-field { border-color: var(--ps-accent, #e22330); }
     font-size: 11px;
 }
 #logs-readable .logs-empty { color: #888; padding: 8px 0; }
+
+/* The hosted server's Pixel Maps (canvas-lec-style.js): the title's face,
+   and the Map Title panel (app-map-title.js). Share is under the SIL Open
+   Font License, vendor/share/LICENSE. */
+@font-face { font-family: 'Share'; font-style: normal; font-weight: 700; src: url('/static/vendor/share/share-latin-700-normal.woff2') format('woff2'); }
+#map-title-panel .info-row input { flex: 1 1 auto; min-width: 0; max-width: 190px; }
+.map-title-note { margin-top: 8px; font-size: 11px; line-height: 1.4; color: #888; }

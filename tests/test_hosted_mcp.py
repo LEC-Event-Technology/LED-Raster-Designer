@@ -103,10 +103,24 @@ def test_set_walls_places_lec_tiles_and_fits_the_canvas(tools):
     assert (imag['offset_x'], imag['offset_y']) == (2288, 0)
     assert (imag['cabinet_width'], imag['cabinet_height']) == (112, 112)
     assert (fill['cabinet_width'], fill['cabinet_height']) == (60, 120)
-    canvas = out['canvases_resized'][0]
-    assert (canvas['raster_width'], canvas['raster_height']) == (2288 + 448, 1300 + 240)
+    # a new hosted show's 3840 x 2160 canvas holds them as it is
+    assert out['canvases_resized'] == []
     summary = tools.show(sid).get_show_summary()
-    assert summary['canvases'][0]['raster_width'] == 2736
+    assert [summary['canvases'][0][k] for k in ('raster_width', 'raster_height')] == [3840, 2160]
+    # and grows, in width or height, for walls it does not hold
+    out = tools.set_walls(sid, [{'name': 'Wide', 'manufacturer': 'Absen', 'model': 'VN4.8 Pro', 'columns': 48, 'rows': 6}])
+    canvas = out['canvases_resized'][0]
+    assert (canvas['raster_width'], canvas['raster_height']) == (48 * 104, 2160)
+    assert canvas['show_raster_width'] == 48 * 104
+
+
+def test_set_map_title_keeps_the_words_it_is_not_given(tools):
+    sid = tools.open_show('Gala')['show_id']
+    tools.set_map_title(sid, venue=' Town  Hall ', version='V2')
+    out = tools.set_map_title(sid, year=2027, version='')
+    want = {'show': '', 'venue': 'Town Hall', 'year': '2027', 'version': ''}
+    assert out['map_title'] == want
+    assert tools.show(sid)._project()[0]['mapTitle'] == want
 
 
 def test_set_walls_replaces_and_checks_everything_first(tools):
@@ -171,7 +185,7 @@ def test_the_server_registers_every_tool():
     with ThreadPoolExecutor(1) as pool:
         tools = pool.submit(lambda: asyncio.run(server.list_tools())).result()
     names = {t.name for t in tools}
-    assert {'open_show', 'set_walls', 'generate_paperwork', 'get_job', 'list_files', 'api_request'} <= names
+    assert {'open_show', 'set_walls', 'set_map_title', 'generate_paperwork', 'get_job', 'list_files', 'api_request'} <= names
 
 
 # ── signed links ───────────────────────────────────────────────────────────

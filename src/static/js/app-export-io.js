@@ -502,7 +502,16 @@ class _ExportIo {
         const originalCtx = window.canvasRenderer.ctx;
 
         const transparentBg = document.getElementById('export-transparent-bg');
-        const useTransparentBg = transparentBg && transparentBg.checked;
+        const transparentPicked = !!(transparentBg && transparentBg.checked);
+        // The hosted server's Pixel Maps are drawn in the LEC style
+        // (canvas-lec-style.js): on solid black whatever the checkbox says,
+        // with their logo and font loaded first, and numbered over every
+        // canvas before the loop below hides all but one.
+        const lecStyle = this.onHostedServer() && views.includes('pixel-map');
+        const transparentFor = (view) => transparentPicked && !(lecStyle && view === 'pixel-map');
+        let lecLoaded = null;
+        if (lecStyle) lecLoaded = await window.canvasRenderer.lecStyleReady();
+        const lecNoRoom = new Set();
 
         // Snapshot every canvas's visibility so we can flip them per pass
         // and restore at the end. Legacy projects skip this entirely.
@@ -546,7 +555,7 @@ class _ExportIo {
         });
 
         const exportCanvas = document.createElement('canvas');
-        const exportCtx = exportCanvas.getContext('2d', { alpha: useTransparentBg });
+        const exportCtx = exportCanvas.getContext('2d', { alpha: transparentPicked });
         window.canvasRenderer.canvas = exportCanvas;
         window.canvasRenderer.ctx = exportCtx;
         // SVG: the view is drawn through a recording context (app-export-
@@ -573,7 +582,8 @@ class _ExportIo {
         const PSD_MAX_DIM = 16000;
         let scaleClampedAnywhere = false;
         window.canvasRenderer.exportMode = true;
-        window.canvasRenderer.exportTransparentBg = useTransparentBg;
+        window.canvasRenderer.exportTransparentBg = transparentPicked;
+        if (lecStyle) window.canvasRenderer._lecMapNumbers = window.canvasRenderer.lecMapNumbers();
         // PSD "Elements": after the flat render of each view, render it
         // again once per stage on a transparent canvas of its own (so the
         // flat render's canvas and pixels are exactly what they were) and
@@ -611,6 +621,8 @@ class _ExportIo {
 
                 for (const view of views) {
                     window.canvasRenderer.viewMode = view;
+                    const useTransparentBg = transparentFor(view);
+                    window.canvasRenderer.exportTransparentBg = useTransparentBg;
                     // rasterWidth/Height read from the active canvas (Slice 6)
                     // and pick show_raster_* automatically when view is
                     // show-look (so Show Look exports at its own resolution).
@@ -701,6 +713,9 @@ class _ExportIo {
                             window.canvasRenderer.render();
                         }
                     }
+                    if (lecStyle && view === 'pixel-map') {
+                        (window.canvasRenderer._lecTitleLeftOut || []).forEach(n => lecNoRoom.add(n));
+                    }
                     // the log's read of what this file drew: nine pixels
                     const grid = window.RenderLog ? window.RenderLog.grid(exportCanvas, exportCtx) : null;
 
@@ -788,12 +803,22 @@ class _ExportIo {
             window.canvasRenderer.ctx = originalCtx;
             window.canvasRenderer.exportMode = false;
             window.canvasRenderer.exportTransparentBg = false;
+            window.canvasRenderer._lecMapNumbers = null;
             window.canvasRenderer.renderStages = null;
             window.canvasRenderer.viewMode = originalViewMode;
             window.canvasRenderer.zoom = originalZoom;
             window.canvasRenderer.panX = originalPanX;
             window.canvasRenderer.panY = originalPanY;
             window.canvasRenderer.render();
+        }
+
+        // What a Pixel Map had to go without: the export goes ahead and says so.
+        if (lecLoaded && !lecLoaded.logo) {
+            this._toast('The Pixel Map has no logo: this server does not have the logo file.', true, 12000);
+        }
+        if (lecNoRoom.size) {
+            this._toast(`The logo and show title are left out of the Pixel Map of ${[...lecNoRoom].join(', ')}: `
+                + 'a wall stands in every corner they can go in.', true, 12000);
         }
 
         // v0.8.7: notify the user if any pass had to clamp the requested
@@ -814,7 +839,7 @@ class _ExportIo {
         }
 
         this._exportLogRendered(format, renderedItems, {
-            ms: Math.round(performance.now() - exportT0), transparent: !!useTransparentBg,
+            ms: Math.round(performance.now() - exportT0), transparent: transparentPicked,
             perspective: perspectiveOverrides, scaleClamped: scaleClampedAnywhere,
         });
 

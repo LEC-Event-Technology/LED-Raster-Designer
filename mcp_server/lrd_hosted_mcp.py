@@ -42,6 +42,10 @@ EXPORT_KINDS = ('pixel_map', 'cabinet_id', 'show_look', 'data_flow', 'power',
                 'psd', 'binder', 'pull_sheet', 'resolume_xml')
 DEFAULT_KINDS = ('pixel_map', 'cabinet_id', 'data_flow', 'power', 'binder', 'pull_sheet')
 
+# The words of a pixel map's title, as app-map-title.js keeps them.
+MAP_TITLE_WORDS = ('show', 'venue', 'year', 'version')
+MAP_TITLE_MAX = 80
+
 # Space left between walls that set_walls places side by side, in pixels.
 WALL_GAP_PX = 0
 
@@ -215,6 +219,20 @@ class HostedTools:
             resized.append({'id': c['id'], 'name': c.get('name'), **fields})
         return resized
 
+    def set_map_title(self, show_id, show=None, venue=None, year=None, version=None):
+        """The words under the logo on the show's pixel maps, kept as the
+        project's mapTitle (src/static/js/app-map-title.js). None keeps a
+        word as it is; an empty one goes back to following the show."""
+        t = self.show(show_id)
+        project, _ = t._project()
+        stored = project.get('mapTitle')
+        title = {k: str((stored if isinstance(stored, dict) else {}).get(k) or '') for k in MAP_TITLE_WORDS}
+        for k, v in zip(MAP_TITLE_WORDS, (show, venue, year, version)):
+            if v is not None:
+                title[k] = ' '.join(str(v).split())[:MAP_TITLE_MAX]
+        t._call('POST', '/api/project', {'mapTitle': title})
+        return {'show_id': show_id, 'map_title': title}
+
     # ── paperwork ───────────────────────────────────────────────────────
 
     def generate_paperwork(self, show_id, kinds=None, wait_seconds=150):
@@ -273,6 +291,8 @@ canvas in pixels. set_walls sets every wall of a show at once from library
 panels (search_panel_library finds them, e.g. Absen "VN4.8 Pro", "VN 8.3",
 "JP8 Pro"). The other screen tools adjust one wall, and api_request reaches
 any other /api route of the show (processors, port assignment, power).
+Pixel maps are always drawn in the LEC style, with the logo, show, venue, year,
+map number and version in a corner: set_map_title gives those words.
 generate_paperwork makes the files and returns download links valid for a
 day. save_version keeps the show as it is now.
 """
@@ -322,6 +342,16 @@ def build_server(tools=None):
         show's screens first; false adds these to them. fit_canvas (default)
         grows the canvas raster to hold the walls, so no export cuts one off."""
         return run(h.set_walls, show_id, walls, replace, fit_canvas)
+
+    @server.tool()
+    def set_map_title(show_id: str, show: str | None = None, venue: str | None = None,
+                      year: str | None = None, version: str | None = None) -> dict:
+        """Set the words in the corner of a show's pixel maps, drawn as SHOW -
+        VENUE YEAR, then MAP 1/1 @ 3840x2160 (worked out), then the version
+        (V1). A word not given stays as it is. An empty one follows the show:
+        its name, the binder's venue, the year in the binder's dates and the
+        binder's Rev."""
+        return run(h.set_map_title, show_id, show, venue, year, version)
 
     @server.tool()
     def search_panel_library(query: str = '', manufacturer: str | None = None, limit: int = 25) -> dict:
@@ -392,7 +422,7 @@ def build_server(tools=None):
         kinds: pixel_map, cabinet_id, show_look, data_flow, power (PNGs),
         psd, binder (cable binder PDF), pull_sheet (xlsx), resolume_xml.
         Default: pixel_map, cabinet_id, data_flow, power, binder,
-        pull_sheet. If it is still running after wait_seconds, get_job
+        pull_sheet. Check the words on the pixel map first (set_map_title). If it is still running after wait_seconds, get_job
         checks on it."""
         return run(h.generate_paperwork, show_id, kinds, wait_seconds)
 

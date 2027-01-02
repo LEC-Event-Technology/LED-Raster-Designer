@@ -3223,6 +3223,8 @@ export class LEDRasterApp {
         // And the cable unit's words ("ft" / "m") on the page's own fields,
         // so a file open or an undo lands them on the show's unit.
         if (this.syncCableUnitControls) this.syncCableUnitControls();
+        // The Map Title panel's words, and what each is when left empty.
+        if (this.syncMapTitle) this.syncMapTitle();
 
         // Load project notes
         const notesEl = document.getElementById('project-notes');
@@ -3766,6 +3768,8 @@ export class LEDRasterApp {
         // A screen's Show Look rotation and the tabs' Match Show Look checkbox
         // (app-look-turn.js).
         this._wireLookTurn();
+        // The hosted server's Map Title panel (app-map-title.js).
+        this._wireMapTitle();
         this._wireLabelsAndBorders();
         this._wireDataPanel();
         this._wirePowerPanel();

@@ -90,6 +90,7 @@ import './app-output-display.js';
 import './app-notes-checklist.js';
 import './app-network.js';
 import './app-model-swap.js';
+import './app-map-title.js';
 import { registerGlobalClientLogging, sendClientLog, installFieldGuard } from './helpers.js';
 
 document.addEventListener('DOMContentLoaded', () => {

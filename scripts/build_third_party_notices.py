@@ -49,6 +49,7 @@ RELEASE_YML = os.path.join(ROOT, '.github', 'workflows', 'release.yml')
 SOCKETIO_JS = os.path.join(ROOT, 'src', 'static', 'js', 'socket.io.min.js')
 THREE_DIR = os.path.join(ROOT, 'src', 'static', 'vendor', 'three')
 THREE_JS = os.path.join(THREE_DIR, 'three.module.min.js')
+SHARE_LICENSE = os.path.join(ROOT, 'src', 'static', 'vendor', 'share', 'LICENSE')
 QR_JS = os.path.join(ROOT, 'src', 'static', 'js', 'qr-code.js')
 OUTPUT = os.path.join(ROOT, 'THIRD-PARTY-NOTICES')
 
@@ -327,6 +328,19 @@ def _three_block():
     return '\n'.join(lines) + '\n'
 
 
+def _share_block():
+    """Share Bold, the title on the hosted server's Pixel Maps, in
+    src/static/vendor/share with its license."""
+    try:
+        with open(SHARE_LICENSE, encoding='utf-8', errors='replace') as f:
+            holder = f.readline().strip()
+    except OSError:
+        return ''
+    return '\n'.join(['', '  The Share typeface, Bold (src/static/vendor/share)', '  ' + holder,
+                      '  License: SIL Open Font License 1.1',
+                      '  license text: src/static/vendor/share/LICENSE']) + '\n'
+
+
 def _qr_block():
     """The QR code encoder in src/static/js/qr-code.js (the IDM Locator's
     phone address), parts of which follow an MIT-licensed library. The file
@@ -362,7 +376,7 @@ def _sdl_block(keys):
 
 def render():
     keys = closure()
-    blocks = [HEADER + _socketio_block() + _three_block() + _qr_block() + _sdl_block(keys)]
+    blocks = [HEADER + _socketio_block() + _three_block() + _share_block() + _qr_block() + _sdl_block(keys)]
     entries = sorted((entry(k) for k in keys), key=lambda e: e[0].lower())
     for name, lic, url, files in entries:
         lines = [RULE, f'Package: {name}', f'License: {lic}']

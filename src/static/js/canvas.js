@@ -1022,7 +1022,8 @@ class CanvasRenderer {
         // cables when grouped").
         this._svgGroup('Screen name', layer);
         if (!this._idmPass && this._stageOn('Screen name')) {
-            if (this._memberLabelsDeferred(layer)) this._deferredMemberLabels.push(layer);
+            if (this._lecStyle && this._lecStyle()) this.renderLecBadge(layer);
+            else if (this._memberLabelsDeferred(layer)) this._deferredMemberLabels.push(layer);
             else this.renderLayerLabels(layer);
         }
     }
@@ -2980,6 +2981,11 @@ class CanvasRenderer {
             this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
         }
         
+        // The hosted server's Pixel Maps are drawn in the LEC style, which
+        // wants its logo and its font loaded (canvas-lec-style.js).
+        const _lecStyle = !!(this._lecStyle && this._lecStyle());
+        if (_lecStyle) this.lecStyleReady();
+
         // Skip grid in export mode
         if (this.showGrid && !this.exportMode) {
             this.ctx.strokeStyle = '#1a1a1a';
@@ -3301,7 +3307,10 @@ class CanvasRenderer {
                     // members and the decision about which member draws it
                     // cannot be made from this layer alone.
                     this._svgGroup('Test pattern', layer);
-                    if (!this._idmPass && this._stageOn('Test pattern')) this.renderCircleWithX(layer);
+                    if (!this._idmPass && this._stageOn('Test pattern')) {
+                        if (_lecStyle) this.renderLecPattern(layer);
+                        else this.renderCircleWithX(layer);
+                    }
 
                     // The screen's writing waits for the label pass, after
                     // every border, outline and grid line (_renderLayerWriting).
@@ -3619,9 +3628,10 @@ class CanvasRenderer {
                         // page: level, or turned by their own checkbox
                         // (canvas-labels.js _cornerReadoutTurn).
                         this._svgGroup('Screen name', layer);
-                        if (!this._idmPass && this._stageOn('Screen name')) this.renderLayerOffsets(layer);
+                        if (!this._idmPass && !_lecStyle && this._stageOn('Screen name')) this.renderLayerOffsets(layer);
                     });
             });
+            if (_lecStyle && this._stageOn('Screen name')) this.renderLecTitles();
             // v0.11.0 screen groups: the manual paths that cross from one member
             // to the next, drawn now that every member's cabinets are down.
             // Deliberately NOT gated on exportMode - a wall wired across two
@@ -4316,7 +4326,9 @@ class CanvasRenderer {
         this._svgGroup('Panels', layer);
         switch (this.viewMode) {
             case 'pixel-map':
-                this.renderPixelMap(panel, layer);
+                // the hosted server's Pixel Maps (canvas-lec-style.js)
+                if (this._lecStyle && this._lecStyle()) this.renderLecTile(panel, layer);
+                else this.renderPixelMap(panel, layer);
                 break;
             case 'cabinet-id':
                 this.renderCabinetID(panel, layer);
